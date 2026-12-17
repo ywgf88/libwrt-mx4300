@@ -14,6 +14,15 @@ CONFIG_TARGET_qualcommax_ipq807x_DEVICE_linksys_mx4300=y
 # ---------- 代理：Passwall2 + sing-box（单核心） ----------
 CONFIG_PACKAGE_luci-app-passwall2=y
 CONFIG_PACKAGE_sing-box=y
+
+# passwall2 的"Basic Core"是个 choice，aarch64 上默认 = All（同时 select xray-core 和 sing-box），
+# 必须显式改成 SingBox，否则 xray-core 会被 select 强行拉进来
+CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_SingBox=y
+# CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_All is not set
+# CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_Xray is not set
+CONFIG_PACKAGE_luci-app-passwall2_Nftables_Transparent_Proxy=y
+# CONFIG_PACKAGE_luci-app-passwall2_Iptables_Transparent_Proxy is not set
+
 # CONFIG_PACKAGE_xray-core is not set
 # CONFIG_PACKAGE_sing-box-tiny is not set
 
