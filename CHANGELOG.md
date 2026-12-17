@@ -1,5 +1,18 @@
 # 变更记录
 
+## v1.3.3 — 2026-12-17
+
+### SQM 接到 NSS 上（nss-zk.qos）
+
+- 之前只有 `luci-app-sqm` + `sqm-scripts`：整形跑在 4×A53 上，千兆线靠 CPU 扛 cake。
+- 补 `sqm-scripts-nss`（只提供 `nss-zk.qos`，`PKGARCH:=all`，几 KB），把 shaper 交给 NSS。
+- 同时显式打开依赖：`kmod-qca-nss-drv-qdisc`、`kmod-qca-nss-drv-igs`（本来就在 libwrt 的
+  `DEFAULT_PACKAGES` 里）以及背后的 `NSS_DRV_SHAPER_ENABLE`、`NSS_DRV_IGS_ENABLE`
+  （`qca-nss-drv/Config.in` 里默认 n，不显式打开这两个 kmod 会被静默丢掉）。
+- CI 新增校验：`sqm-scripts-nss` 必须在，四个依赖符号缺一即 fail，并打印实际取值。
+- 口径提醒：NSS SQM 只有 `nssfq_codel` + `nsstbl`，没有 cake 的 diffserv 分类；且只作用于
+  NSS 加速路径，代理流量（tproxy 注入）不保证吃到整形。
+
 ## v1.3.2 — 2026-12-17
 
 ### 文件管理器：QuickFile 换成官方 filemanager

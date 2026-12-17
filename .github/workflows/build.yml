@@ -145,6 +145,18 @@ jobs:
               || { echo "!! $p 没被选中"; exit 1; }
           done
 
+          echo "== NSS 版 SQM（nss-zk.qos + shaper/igs）=="
+          # 脚本包必须在，否则 LuCI 里只有 cake/fq_codel，整形全落回 CPU
+          grep -qE "^CONFIG_PACKAGE_sqm-scripts-nss=y" .config \
+            || { echo "!! sqm-scripts-nss 没被选中，检查 sqm_scripts_nss feed 与依赖"; exit 1; }
+          # 依赖的两个内核模块 + 两个 NSS 开关，缺任何一个脚本都装不上/不生效
+          for c in PACKAGE_kmod-qca-nss-drv-qdisc PACKAGE_kmod-qca-nss-drv-igs \
+                   NSS_DRV_SHAPER_ENABLE NSS_DRV_IGS_ENABLE; do
+            grep -qE "^CONFIG_${c}=y" .config \
+              || { echo "!! CONFIG_${c} 没打开，NSS SQM 会是空转"; exit 1; }
+          done
+          grep -E "^CONFIG_(PACKAGE_sqm-scripts-nss|NSS_DRV_(SHAPER|IGS)_ENABLE)=" .config
+
           echo "== NSS 符号（首次编译必须人工确认）=="
           grep -i 'nss' .config | head -30 || echo "!! 未发现 NSS 配置，NSS 可能没编进内核"
 
