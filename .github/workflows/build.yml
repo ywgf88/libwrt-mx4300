@@ -70,6 +70,22 @@ jobs:
 
           ./scripts/feeds install -a
 
+      - name: 引入 QuickFile（第三方文件管理器，Rust）
+        run: |
+          cd libwrt
+          # 不是 feed，官方 README 要求整仓克隆后取两个子包
+          git clone -q https://github.com/sbwml/luci-app-quickfile.git /tmp/quickfile-src
+          git -C /tmp/quickfile-src checkout -q ef2ca5d16ad1 \
+            || { echo "!! 钉版本失败"; exit 1; }
+          git -C /tmp/quickfile-src log -1 --format='quickfile @ %h %ad %s' --date=short
+
+          mkdir -p package/quickfile
+          cp -a /tmp/quickfile-src/luci-app-quickfile /tmp/quickfile-src/quickfile /tmp/quickfile-src/LICENSE package/quickfile/
+          grep -q 'PKG_NAME:=quickfile' package/quickfile/quickfile/Makefile || { echo "!! quickfile Makefile 不对"; exit 1; }
+          grep -q 'LUCI_TITLE' package/quickfile/luci-app-quickfile/Makefile || { echo "!! luci-app-quickfile Makefile 不对"; exit 1; }
+          echo "== package/quickfile =="
+          find package/quickfile -maxdepth 2 -name Makefile
+
       - name: 应用分区补丁 + 覆盖文件
         run: |
           cd libwrt
@@ -130,6 +146,18 @@ jobs:
           done
           grep -E '^CONFIG_PACKAGE_luci-(theme|app)-vantage=' .config
 
+          echo "== QuickFile 文件管理器（Rust + nginx）=="
+          for p in quickfile luci-app-quickfile luci-nginx; do
+            grep -qE "^CONFIG_PACKAGE_${p}=y" .config \
+              || { echo "!! $p 没被选中（quickfile 在 package/quickfile，luci-nginx 是它的依赖）"; exit 1; }
+          done
+
+          echo "== 备用 WAN（mwan3 + RNDIS）=="
+          for p in mwan3 luci-app-mwan3 kmod-usb-net-rndis; do
+            grep -qE "^CONFIG_PACKAGE_${p}=y" .config \
+              || { echo "!! $p 没被选中"; exit 1; }
+          done
+
           echo "== NSS 符号（首次编译必须人工确认）=="
           grep -i 'nss' .config | head -30 || echo "!! 未发现 NSS 配置，NSS 可能没编进内核"
 
@@ -137,6 +165,13 @@ jobs:
         run: |
           cd libwrt
           make download -j8 || make download -j1 V=s
+
+      - name: 预编译 Rust 工具链（quickfile 需要）
+        run: |
+          cd libwrt
+          # quickfile 是 Rust 写的，OpenWrt 的 rust/host 要从源码建 rustc，非常吃时间与内存：
+          # 先用 -j2 单独建，失败点清晰，也避免和主编译抢内存被 OOM kill
+          make -j2 package/feeds/packages/rust/host/compile V=s
 
       - name: 编译固件
         run: |

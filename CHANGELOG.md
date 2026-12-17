@@ -1,5 +1,24 @@
 # 变更记录
 
+## v1.3.0 — 2026-12-17
+
+### 补齐 Passwall2（重要修复）
+
+- 之前的 seed 写了 `luci-app-passwall2=y`，但 immortalwrt 的 luci feed 里根本没有这个包，`make defconfig` 会静默删掉这一行，出来的固件没有代理面板。
+- 新增两条 feed：`Openwrt-Passwall/openwrt-passwall2` 与 `openwrt-passwall-packages`（项目已从个人号迁到组织，2026-12 仍活跃）。
+- passwall2 的 "Basic Core" 是 choice，aarch64 默认 `All`（select 同时拉 xray-core 与 sing-box）；seed 里改成显式 `Basic_Core_SingBox=y`，All / Xray 都 `is not set`，透明代理走 nftables。
+- CI 加三道校验：passwall2 未选中、内核未锁 SingBox、xray-core 被带回，任一成立即 fail。
+
+### 文件管理器：QuickFile
+
+- 第三方 `sbwml/luci-app-quickfile`（Rust/Axum + Vue3，内置终端、代码编辑器、压缩解包、多媒体预览），按官方方式克隆到 `package/quickfile`，钉 commit `ef2ca5d1`（2026-10-25）。
+- 它硬依赖 `luci-nginx`：刷完后 LuCI 由 nginx + uwsgi 提供，`uhttpd` 在首次开机被 `60_nginx-luci-support` 自动停用（包仍保留，可手动改回）。
+- 连带需要 OpenWrt 的 `rust/host`：CI 增加"预编译 Rust 工具链"步骤（`-j2`），否则会和主编译抢内存被 OOM。
+
+### 备用 WAN
+
+- `kmod-usb-net-rndis` + `mwan3` + `luci-app-mwan3`：手机 USB 共享网络当第二出口，主线路断掉时自动切。
+
 ## v1.2.0 — 2026-12-17
 
 ### 外观：编入 Vantage 主题 + 仪表盘
