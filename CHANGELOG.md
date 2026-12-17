@@ -1,5 +1,29 @@
 # 变更记录
 
+## v1.3.4 — 2026-12-17
+
+### 全量复核后补的漏项
+
+- **apk**：`config/Config-build.in` 里 `USE_APK` 默认 `y`，固件是 apk 世界。补 `luci-app-package-manager`，
+  README 的安装命令改成 `apk add`（并保留 opkg 的回退说明）。
+- **`luci-app-temp-status` 不存在**：immortalwrt 25.12 的 luci feed 里没有这个包，之前那行是被 defconfig
+  静默丢弃的，温度面板根本没编进去。改用 `collectd-mod-thermal`，走“统计 → 图表”。
+- **双分区切换**：补 `luci-app-advanced-reboot`，它自带 `linksys-mx4300.json`，LuCI 里可切 `boot_part`，
+  正好配方案 A 的回滚。
+- **USB 侧缺口**：补 `kmod-usb-net-rtl8152`（2.5G 网卡）、`kmod-fs-ntfs3`（NTFS）、`usbutils`（lsusb）、
+  `kmod-tun`。
+- **ccache 之前是白挂的**：`CCACHE` 藏在 `DEVEL` 菜单下，不开 `DEVEL` 时 `CONFIG_CCACHE` 会被丢掉。
+  现在显式 `DEVEL=y` + `CCACHE=y` + `CCACHE_DIR=/home/runner/.ccache`，并关掉随之默认打开的
+  `AUTOREBUILD`（否则每次 make 都重扫）。
+- **dl 源码包缓存**：新增 `actions/cache` 缓存 `libwrt/dl`，命中后省 20–40 分钟下载；放在 clone 之后，
+  避免目录预创建导致 `git clone` 失败。
+- **uci-defaults**：新增 `90-mx4300-defaults`，设主机名、`Asia/Shanghai`、并显式关闭软件 flow offload
+  （NSS/ECM 是硬件路径，软件 offload 会让 SQM 和 conntrack 统计失效）。
+- **CI 可追溯**：job summary 与 artifact 里多出 `config.final`、`nss-symbols.txt`，NSS 符号不用再靠本地
+  menuconfig 核对；artifact 名带上 tag。
+- **workflow 权限/并发**：显式 `permissions: contents: write`（gh-release 要写 Release）、
+  `concurrency` 按 ref 取消重复运行。
+
 ## v1.3.3 — 2026-12-17
 
 ### SQM 接到 NSS 上（nss-zk.qos）

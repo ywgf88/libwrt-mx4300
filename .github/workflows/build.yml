@@ -12,6 +12,15 @@ env:
   CONFIG_FILE: config.seed
   TZ: Asia/Shanghai
 
+# gh-release 要写 Release，GITHUB_TOKEN 必须有 contents: write
+permissions:
+  contents: write
+
+# 同一个 tag 重复推送时只保留最新一次
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -70,6 +79,16 @@ jobs:
 
           ./scripts/feeds install -a
 
+      # 源码包缓存：放在 clone 之后（否则 libwrt 目录已存在会让 git clone 失败）；
+      # 下载失败的包下次会重试，命中后省掉 20–40 分钟的 download 阶段
+      - name: 恢复源码包缓存
+        uses: actions/cache@v4
+        with:
+          path: libwrt/dl
+          key: dl-${{ env.REPO_BRANCH }}-${{ github.run_id }}
+          restore-keys: |
+            dl-${{ env.REPO_BRANCH }}-
+
       - name: 应用分区补丁 + 覆盖文件
         run: |
           cd libwrt
@@ -86,7 +105,7 @@ jobs:
 
           mkdir -p files
           cp -a ../files/. files/
-          chmod 755 files/etc/init.d/app2data
+          chmod 755 files/etc/init.d/* files/etc/uci-defaults/*
           echo "== 覆盖进固件的文件 =="
           find files -type f
 
@@ -157,8 +176,34 @@ jobs:
           done
           grep -E "^CONFIG_(PACKAGE_sqm-scripts-nss|NSS_DRV_(SHAPER|IGS)_ENABLE)=" .config
 
+          echo "== 新增运维包 =="
+          for p in luci-app-package-manager luci-app-advanced-reboot collectd-mod-thermal \
+                   usbutils kmod-fs-ntfs3 kmod-usb-net-rtl8152 kmod-tun; do
+            grep -qE "^CONFIG_PACKAGE_${p}=y" .config \
+              || { echo "!! $p 没被选中，检查是否已在 feed 里改名"; exit 1; }
+          done
+
+          echo "== 编译加速（ccache）=="
+          grep -E '^CONFIG_(DEVEL|CCACHE|CCACHE_DIR)=' .config
+          grep -qE '^CONFIG_CCACHE=y' .config \
+            || { echo "!! ccache 没开（DEVEL 未开时 CCACHE 会被静默丢弃），CI 缓存白挂"; exit 1; }
+
+          echo "== 包管理器 =="
+          grep -E '^CONFIG_USE_APK=' .config || echo "（未显式出现，按版本默认）"
+
           echo "== NSS 符号（首次编译必须人工确认）=="
-          grep -i 'nss' .config | head -30 || echo "!! 未发现 NSS 配置，NSS 可能没编进内核"
+          grep -i 'nss' .config | head -40 || echo "!! 未发现 NSS 配置，NSS 可能没编进内核"
+
+          # 把最终 .config 与 NSS 符号表带出去，作为 artifact 供核对
+          mkdir -p ../build-info
+          cp .config ../build-info/config.final
+          grep -i 'nss' .config > ../build-info/nss-symbols.txt || true
+          {
+            echo "### NSS 符号（前 40 行）"
+            echo '```'
+            head -40 ../build-info/nss-symbols.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: 下载源码包
         run: |
@@ -176,6 +221,7 @@ jobs:
           find libwrt/bin/targets/qualcommax/ipq807x -maxdepth 1 -type f \
             \( -name '*linksys_mx4300*squashfs*' -o -name '*linksys_mx4300*initramfs*' -o -name 'sha256sums' \) \
             -exec cp {} out/ \;
+          cp build-info/* out/ 2>/dev/null || true
           cd out
           ls -lh
           sha256sum *squashfs* *initramfs* > SHA256SUMS.txt 2>/dev/null || true
@@ -183,7 +229,7 @@ jobs:
       - name: 上传 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mx4300-${{ github.run_number }}
+          name: mx4300-${{ github.ref_name }}-${{ github.run_number }}
           path: out/
           retention-days: 14
 

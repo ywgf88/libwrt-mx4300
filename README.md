@@ -18,6 +18,20 @@ make -j1 V=s
 ```
 
 首次编译后务必执行 `grep -i nss .config`，确认 NSS 相关符号真的打开了，再 `make menuconfig` 把 NSS 块的内容补回 `config.seed`。
+CI 会把这个 dump 存成 artifact 里的 `nss-symbols.txt`，并写进 job summary，不用本地跑 menuconfig 也能核对。
+
+## 包管理器与常用命令
+
+25.12 的 `config/Config-build.in` 里 `USE_APK` 默认是 `y`，所以固件里是 **apk** 而不是 opkg：
+
+```sh
+apk update
+apk add luci-app-xxx
+apk info -e luci-app-passwall2
+```
+
+LuCI 里对应的软件包页面由 `luci-app-package-manager` 提供（已编入）。
+若在设备上提示 `apk: not found`，说明该版本仍走 opkg，命令换成 `opkg update && opkg install ...` 即可。
 
 ## 关键取舍
 
@@ -34,6 +48,13 @@ make -j1 V=s
 - **SQM 用 `nss-zk.qos` 而不是 cake**：`sqm-scripts-nss` 只提供这一个脚本，配合
   `kmod-qca-nss-drv-qdisc` / `-igs`（`NSS_DRV_SHAPER_ENABLE` / `NSS_DRV_IGS_ENABLE` 必须显式打开）
   由 NSS 做整形，千兆线不占 CPU；代价是没有 cake 的 diffserv 分类，且只对加速路径生效
+- **双分区切换用 `luci-app-advanced-reboot`**：它自带 `linksys-mx4300.json`，LuCI 里能直接切
+  `boot_part` 重启到另一套系统，配方案 A 回滚不用再敲 `fw_setenv`
+- **温度看 collectd 的 thermal 插件**：`luci-app-temp-status` 在 immortalwrt 25.12 的 luci feed 里
+  不存在（写了会被 defconfig 静默丢掉），改用 `collectd-mod-thermal` 在“统计 → 图表”里看曲线
+- **USB 侧补齐**：`kmod-usb-net-rtl8152`（2.5G 网卡）、`kmod-fs-ntfs3`（NTFS 盘）、`usbutils`（lsusb）、
+  `kmod-tun`（TUN 方案备用），都是几十 KB
+- **软件 flow offload 在 uci-defaults 里显式关掉**：NSS/ECM 是硬件加速路径，软件 offload 会让 SQM 失效
 
 ## 刷机注意
 
