@@ -230,6 +230,18 @@ jobs:
               || { echo "!! $p 没被选中"; exit 1; }
           done
 
+          echo "== TCP 拥塞控制（BBR）=="
+          # 内核 config-6.12 里 BBR 默认关，全靠这个 kmod 的 select；符号丢了固件就只有 cubic
+          for p in kmod-tcp-bbr kmod-tcp-bbr-ipv6; do
+            grep -qE "^CONFIG_PACKAGE_${p}=y" .config \
+              || { echo "!! $p 没被选中，内核里 BBR 仍是关闭状态"; exit 1; }
+          done
+          # 光有模块不设 sysctl 等于装着不用
+          [ -s ../files/etc/sysctl.d/20-bbr.conf ] \
+            || { echo "!! 缺少 files/etc/sysctl.d/20-bbr.conf，装了也不会切到 bbr"; exit 1; }
+          grep -qE '^net\.ipv4\.tcp_congestion_control=bbr$' ../files/etc/sysctl.d/20-bbr.conf \
+            || { echo "!! sysctl 文件里没有 tcp_congestion_control=bbr"; exit 1; }
+
           echo "== NSS 负载页（files/ 铺进去的 LuCI 页面）=="
           for f in ../files/etc/init.d/nss-debugfs \
                    ../files/usr/share/luci/menu.d/luci-app-nss-load.json \

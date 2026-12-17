@@ -1,5 +1,23 @@
 # 变更记录
 
+## v1.4.1 — 2026-12-18
+
+### 新增
+
+- **BBR 拥塞控制**：`kmod-tcp-bbr` + `kmod-tcp-bbr-ipv6`，并在 `files/etc/sysctl.d/20-bbr.conf`
+  里把 `net.ipv4.tcp_congestion_control` 设成 `bbr`（开机 `boot` 先 modprobe、`sysctl` 后设值，顺序没问题）。
+  LibWrt 的 `target/linux/generic/config-6.12` 里 `CONFIG_TCP_CONG_BBR` 默认是关的，所以此前固件只有 cubic。
+  不设 `net.core.default_qdisc=fq`：SQM 会在 wan/lan 挂 `nss-zk.qos`，默认 fq 只是多一层空队列，
+  且 4.13 之后 BBR 用内核内置 pacing，不依赖 fq。
+- CI 增加 BBR 断言：两个 kmod 必须选中、sysctl 文件必须存在且内容正确。
+
+### 说明
+
+- 作用面仅限**本机发起的 TCP**，也就是 sing-box 连机场服务器那条，上传方向收益明显；
+  下载方向由服务器端拥塞控制决定，本地开 BBR 帮不上忙。
+- 想确认生效：`sysctl net.ipv4.tcp_congestion_control` 应返回 `bbr`，
+  `sysctl net.ipv4.tcp_available_congestion_control` 里应出现 `bbr`。
+
 ## v1.4.0 — 2026-12-17
 
 从三个参考项目里挑出真正能用的，其余（PPE qdisc、nss-wifi-drv、签名 OTA、IKEv2、LTO/MOLD）都不适配或已否决。
