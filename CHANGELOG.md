@@ -1,5 +1,21 @@
 # 变更记录
 
+## v1.2.0 — 2026-12-17
+
+### 外观：编入 Vantage 主题 + 仪表盘
+
+- 上游 `anothaDev/luci-theme-vantage`（GPL-3.0，约 990 star）不在任何官方 feed 里，因此在 CI 里单独挂一条 feed：
+  `src-git vantage https://github.com/anothaDev/luci-theme-vantage.git;main`
+- 钉版本：`git -C feeds/vantage checkout 5d1c3fe18518`（2026-12-15，主题/仪表盘 `1.3.8`）。
+  升级时改这一行 sha；删掉这段就跟随 main 最新。钉版本失败不中断编译，打印告警后走 main HEAD。
+- `config.seed` 新增：`luci-theme-vantage`、`luci-app-vantage`，以及仪表盘用到的 `rpcd-mod-iwinfo`、
+  `rpcd-mod-ucode`、`ucode-mod-rtnl`、`ucode-mod-nl80211`（全部 `=y`，避免被 `make defconfig` 优化掉）。
+- 主题包自带 `uci-defaults/30_luci-theme-vantage`：全新安装（本固件刷机即全新）会自动把
+  `luci.main.mediaurlbase` 指向 `/luci-static/vantage`，**刷完就是 Vantage，不用手动切**；
+  升级或重装不会覆盖用户已选主题。
+- CI 增加校验：两个包任一没进 `.config` 即 fail，不会静默出一个 bootstrap 界面的固件。
+- 兼容性：该版本明确面向 OpenWrt 25.12（apk），与本固件基座一致；占用约 0.8 MB，rootfs 167 MB 无压力。
+
 ## v1.1.0 — 2026-12-17
 
 ### 存储扩容（方案 A：启用闲置的 app2_data 分区）

@@ -25,6 +25,8 @@ make -j1 V=s
 - **保留 v2ray-geoip / v2ray-geosite**：sing-box 分支做国内外分流同样读这两份数据
 - **不装 AdGuardHome / adblock**：与 chinadns-ng 抢 DNS
 - **不装 docker**：存储与散热都不合适
+- **界面用 Vantage 主题**：第三方 `anothaDev/luci-theme-vantage`，不在官方 feed，CI 里单独挂 feed 并钉 commit；
+  主题包自带 uci-defaults，全新刷机会自动选中，装完约 0.8MB（含首页仪表盘）
 
 ## 刷机注意
 
