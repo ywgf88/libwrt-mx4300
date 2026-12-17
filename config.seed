@@ -55,6 +55,8 @@ CONFIG_PACKAGE_luci-app-temp-status=y
 
 # ---------- 存储 / USB ----------
 CONFIG_PACKAGE_block-mount=y
+# app2_data 扩容用：内核侧 MTD_UBI / UBIFS_FS 在 qualcommax 目标里已是 y，只需用户态工具
+CONFIG_PACKAGE_ubi-utils=y
 CONFIG_PACKAGE_kmod-usb-storage=y
 CONFIG_PACKAGE_kmod-usb-storage-uas=y
 CONFIG_PACKAGE_kmod-fs-ext4=y

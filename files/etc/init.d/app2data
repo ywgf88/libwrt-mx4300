@@ -1,0 +1,87 @@
+#!/bin/sh /etc/rc.common
+# MX4300: 把原厂闲置的 app2_data 分区（约 353 MB）做成 UBI 卷并挂到 /mnt/app2_data
+#
+# 前提：DTS 补丁 patches/1-mx4300-app2data-writable.patch 已应用（去掉该分区 read-only）
+# 不触碰 kernel / rootfs / alt_kernel / alt_rootfs 的边界，随时可 sysupgrade 刷回官方镜像
+# 用户态工具由 ubi-utils 提供（ubiformat / ubiattach / ubimkvol）
+# 内核侧 CONFIG_MTD_UBI / CONFIG_UBIFS_FS 在 qualcommax 目标里本来就是 y，无需额外 kmod
+
+START=19
+STOP=90
+
+PART_LABEL=app2_data
+VOL_NAME=app2data
+MOUNT_POINT=/mnt/app2_data
+
+# 1 = 首次启动发现分区里没有 UBI 标记时自动格式化一次（会清掉该分区原有内容）
+# 0 = 只打印日志、不格式化，适合想先自己备份原厂数据的情况
+AUTOFORMAT=1
+
+mtd_index() {
+	local d
+	for d in /sys/class/mtd/mtd[0-9]*; do
+		[ -r "$d/name" ] || continue
+		[ "$(cat "$d/name")" = "$PART_LABEL" ] && { echo "${d##*/mtd}"; return 0; }
+	done
+	return 1
+}
+
+ubi_dev_for_mtd() {
+	local u
+	for u in /sys/class/ubi/ubi[0-9]*; do
+		[ -r "$u/mtd_num" ] || continue
+		[ "$(cat "$u/mtd_num")" = "$1" ] && { echo "${u##*/}"; return 0; }
+	done
+	return 1
+}
+
+vol_exists() {
+	local f
+	for f in /sys/class/ubi/"$1"_*/name; do
+		[ -r "$f" ] || continue
+		[ "$(cat "$f")" = "$VOL_NAME" ] && return 0
+	done
+	return 1
+}
+
+is_mounted() {
+	grep -qs " $MOUNT_POINT " /proc/mounts
+}
+
+start() {
+	local idx ubidev magic
+
+	idx=$(mtd_index) || { logger -t app2data "找不到 $PART_LABEL 分区，跳过"; return 0; }
+
+	ubidev=$(ubi_dev_for_mtd "$idx")
+
+	if [ -z "$ubidev" ]; then
+		magic=$(dd if="/dev/mtd$idx" bs=4 count=1 2>/dev/null)
+		if [ "$magic" != "UBI#" ]; then
+			if [ "$AUTOFORMAT" != "1" ]; then
+				logger -t app2data "$PART_LABEL 尚未格式化（AUTOFORMAT=0），跳过"
+				return 0
+			fi
+			logger -t app2data "首次初始化：ubiformat /dev/mtd$idx"
+			ubiformat "/dev/mtd$idx" -y >/dev/null 2>&1 || { logger -t app2data "ubiformat 失败"; return 0; }
+		fi
+		ubiattach -m "$idx" >/dev/null 2>&1 || { logger -t app2data "ubiattach 失败"; return 0; }
+		ubidev=$(ubi_dev_for_mtd "$idx") || { logger -t app2data "attach 后未找到 ubi 设备"; return 0; }
+	fi
+
+	vol_exists "$ubidev" || ubimkvol "/dev/$ubidev" -N "$VOL_NAME" -m >/dev/null 2>&1
+
+	mkdir -p "$MOUNT_POINT"
+	is_mounted && return 0
+	mount -t ubifs -o noatime "$ubidev:$VOL_NAME" "$MOUNT_POINT" || {
+		logger -t app2data "挂载 $ubidev:$VOL_NAME 失败"
+		return 0
+	}
+	chmod 0775 "$MOUNT_POINT"
+	logger -t app2data "$PART_LABEL 已挂载到 $MOUNT_POINT"
+}
+
+stop() {
+	is_mounted && umount "$MOUNT_POINT"
+	return 0
+}

@@ -32,3 +32,33 @@ make -j1 V=s
 - 从官方 OpenWrt 或 ImmortalWrt 切到本项目属于跨树升级，**sysupgrade 不要保留配置**
 - 保留分区：`art`、`devinfo`、`u_env`、`s_env` 绝不能擦
 - 回退：另一分区保持旧固件，`fw_setenv boot_part` 切换即可
+
+## 存储扩容（方案 A：用闲置的 app2_data）
+
+MX4300 的 1GB NAND 里，除了两套 `kernel + rootfs`（各 175MB + 167MB），还有原厂没用上的只读分区：
+
+| 分区 | 起始 | 大小 | 本方案 |
+|---|---|---|---|
+| `app2_data` | 0x20c00000 | 353 MB | **改为可写，做成 UBI 卷 → `/mnt/app2_data`** |
+| `app2` | 0x36d80000 | 153 MB | 不动（原厂第二套固件本体） |
+
+**关键点：分区起止地址和大小一个都没变**，只是把 `app2_data` 的 `read-only` 去掉。所以 `kernel`、`rootfs`、`alt_kernel`、`alt_rootfs`、`boot_part` 切换机制全部维持原样，官方镜像、别人的镜像、以后的新版本都能直接 `sysupgrade` 刷回来。这跟"改 DTS 把 app2_data 并进 rootfs"是两码事——那个会让官方镜像刷不回去。
+
+### 涉及的文件
+
+- `patches/1-mx4300-app2data-writable.patch` — 删掉 `ipq8174-mx4300.dts` 里 `app2_data` 节点的 `read-only;`
+- `files/etc/init.d/app2data` — 首次启动 `ubiformat` 该分区、建 UBI 卷 `app2data`、挂到 `/mnt/app2_data`
+- `config.seed` — 加了 `CONFIG_PACKAGE_ubi-utils=y`（内核侧 `MTD_UBI` / `UBIFS_FS` 在 qualcommax 目标里本来就是 `y`）
+
+### 行为说明
+
+- 首次开机：检测分区首 4 字节，不是 `UBI#` 就 `ubiformat` 一次（会清掉该分区原有内容，OpenWrt 不用这份数据），然后 `ubiattach` → `ubimkvol -m` → 挂载
+- 之后每次开机：直接 attach + mount，不再格式化
+- 想先保留原厂数据就先改 `AUTOFORMAT=0`，开机只打日志，自己手动处理
+- 用满约 350 MB；如果以后要 ext4 语义（Docker 之类），`CONFIG_MTD_UBI_BLOCK=y` 已开，挂 `/dev/ubiblockX_Y` 即可
+
+### 回滚
+
+`sysupgrade` 任何官方镜像即可，分区表随之恢复原样，`app2_data` 里那点 ubifs 数据变成无人读的垃圾。不用碰 U-Boot，不用 TTL。
+
+唯一原则：`art`、`devinfo`、`u_env`、`s_env` 这四个分区永远不要动。
