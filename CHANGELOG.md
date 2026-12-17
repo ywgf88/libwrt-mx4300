@@ -1,5 +1,16 @@
 # 变更记录
 
+## v1.3.7 — 2026-12-17
+
+### 插件调整
+
+- **移除 `irqbalance`**：NSS 侧中断本来就固定绑核，irqbalance 在 ipq807x 的 NSS 构建里
+  反而可能把中断都归到 class 0 扰乱调度，社区普遍不装。CI 加“irqbalance 不许回来”的反向校验。
+- **新增 `usteer` + `luci-app-usteer`**：band steering 与弱信号踢客户端，解决单机三频最常见的
+  “手机死守 2.4G 慢段”。走 hostapd 的 ubus 接口，依赖的 802.11k/v 由默认的 `wpad-openssl` 提供。
+- **新增 `tailscale` + `luci-app-tailscale-community`**：零配置点对点组网，出门直连家里不用做
+  端口映射或 DDNS，与已有 wireguard 共存。代价是引入 `golang1.27` host 工具链，首次编译会变慢。
+
 ## v1.3.6 — 2026-12-17
 
 ### 第二轮复核发现的“会静默失效”问题

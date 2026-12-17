@@ -194,13 +194,19 @@ jobs:
 
           echo "== 新增运维包 =="
           for p in luci-app-package-manager luci-app-advanced-reboot collectd-mod-thermal \
-                   luci-app-ksmbd usbutils kmod-fs-ntfs3 kmod-usb-net-rtl8152 kmod-tun; do
+                   luci-app-ksmbd usbutils kmod-fs-ntfs3 kmod-usb-net-rtl8152 kmod-tun \
+                   usteer luci-app-usteer tailscale luci-app-tailscale-community; do
             grep -qE "^CONFIG_PACKAGE_${p}=y" .config \
               || { echo "!! $p 没被选中，检查是否已在 feed 里改名"; exit 1; }
           done
           # samba4 已被 ksmbd 取代，别两边都进固件
           if grep -qE "^CONFIG_PACKAGE_luci-app-samba4=y" .config; then
             echo "!! luci-app-samba4 又回来了，与 ksmbd 重复"
+            exit 1
+          fi
+          # irqbalance 与 NSS 绑核冲突，已移除，别让它回来
+          if grep -qE "^CONFIG_PACKAGE_irqbalance=y" .config; then
+            echo "!! irqbalance 又回到配置里了，会扰乱 NSS 中断绑核"
             exit 1
           fi
 
