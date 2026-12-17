@@ -4,12 +4,14 @@
 
 ### 新增
 
-- **BBR 拥塞控制**：`kmod-tcp-bbr` + `kmod-tcp-bbr-ipv6`，并在 `files/etc/sysctl.d/20-bbr.conf`
-  里把 `net.ipv4.tcp_congestion_control` 设成 `bbr`（开机 `boot` 先 modprobe、`sysctl` 后设值，顺序没问题）。
-  LibWrt 的 `target/linux/generic/config-6.12` 里 `CONFIG_TCP_CONG_BBR` 默认是关的，所以此前固件只有 cubic。
-  不设 `net.core.default_qdisc=fq`：SQM 会在 wan/lan 挂 `nss-zk.qos`，默认 fq 只是多一层空队列，
-  且 4.13 之后 BBR 用内核内置 pacing，不依赖 fq。
-- CI 增加 BBR 断言：两个 kmod 必须选中、sysctl 文件必须存在且内容正确。
+- **BBR 拥塞控制**：只加 `kmod-tcp-bbr`。LibWrt 的 `target/linux/generic/config-6.12` 里
+  `CONFIG_TCP_CONG_BBR` 默认是关的，此前固件只有 cubic；该 kmod 会 select 内核符号。
+  算法不用自己设——这个包的 install 段自带 `/etc/sysctl.d/12-tcp-bbr.conf`，
+  内容正是 `net.ipv4.tcp_congestion_control=bbr`（开机 `boot`(10) 先 modprobe、`sysctl`(11) 后读，
+  顺序没问题）。不设 `net.core.default_qdisc=fq`：SQM 会在 wan/lan 挂 `nss-zk.qos`，
+  默认 fq 只是多一层空队列，且 4.13 之后 BBR 用内核内置 pacing，不依赖 fq。
+  最初写的 `kmod-tcp-bbr-ipv6` 是错的：本树里没有这个包，`tcp_bbr.ko` 对 v4/v6 一体生效。
+- CI 增加 BBR 断言：`kmod-tcp-bbr` 必须选中，且包自带的 `sysctl-tcp-bbr.conf` 里必须有 `=bbr` 那行。
 - **出厂关闭 IPv6（只跑 IPv4）**：`90-mx4300-defaults` 里停掉 LAN 的 RA 与 DHCPv6、关掉 `wan6`、
   摘掉 `odhcpd` 的开机启动。原因是 passwall2 的 `ipv6_tproxy` 默认 0，v6 流量不进代理，
   双栈站点优先 AAAA 时会绕过 sing-box（表现为“代理通、个别站打不开”）。恢复方法写在脚本注释里。

@@ -132,8 +132,9 @@ LuCI 里对应的软件包页面由 `luci-app-package-manager` 提供（已编�
   里默认把它的 section 绑到 `wan` 并启用
 - **出厂默认值只跑一次**：`90-mx4300-defaults` 用 `system.@system[0].mx4300_defaults` 打标记，
   避免 sysupgrade 保留配置时把用户手改的 hostname / 时区 / flow_offloading 再改回去
-- **BBR 只对本机发起的 TCP 有用**：`kmod-tcp-bbr` + `files/etc/sysctl.d/20-bbr.conf` 设
-  `tcp_congestion_control=bbr`。LibWrt 内核 `config-6.12` 里 BBR 默认关，不写这个 kmod 就只剩 cubic。
+- **BBR 只对本机发起的 TCP 有用**：只加 `kmod-tcp-bbr`。LibWrt 内核 `config-6.12` 里 BBR 默认关，
+  不写这个 kmod 就只剩 cubic；算法切换由该包自带的 `/etc/sysctl.d/12-tcp-bbr.conf` 完成，
+  不需要再放一份自定义 sysctl。它也没有单独的 `-ipv6` 变体，`tcp_bbr.ko` 对 v4/v6 一体生效。
   实际作用面是 sing-box 连机场服务器那条连接（上传方向）；下载方向由服务器端决定，本地开 BBR 没意义。
   SQM 用的是 `nss-zk.qos` 而非 `fq`，缺少 pacing 队列，BBR 到不了设计上限，但不会更差
 - **出厂只跑 IPv4，IPv6 全关**：内核里 `CONFIG_IPV6=y`、`odhcpd-ipv6only` 也编进去了，但
