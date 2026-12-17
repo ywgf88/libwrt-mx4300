@@ -1,0 +1,79 @@
+# ============================================================
+# Linksys MX4300 (LN1301) 固件配置种子
+# 基座：LiBwrt/LibWrt 分支 25.12-nss（IPQ807X 满血 NSS）
+# 代理：Passwall2 + sing-box 单核心（不装 xray-core）
+# 用法：cat config.seed >> .config && make defconfig
+# 注意：本文件只写"我确定要改"的项，其余走 make defconfig 默认值
+# ============================================================
+
+# ---------- 目标平台 ----------
+CONFIG_TARGET_qualcommax=y
+CONFIG_TARGET_qualcommax_ipq807x=y
+CONFIG_TARGET_qualcommax_ipq807x_DEVICE_linksys_mx4300=y
+
+# ---------- 代理：Passwall2 + sing-box（单核心） ----------
+CONFIG_PACKAGE_luci-app-passwall2=y
+CONFIG_PACKAGE_sing-box=y
+# CONFIG_PACKAGE_xray-core is not set
+# CONFIG_PACKAGE_sing-box-tiny is not set
+
+# Passwall2 依赖与分流数据（geo 数据 sing-box 分支同样要用，务必保留）
+CONFIG_PACKAGE_dnsmasq-full=y
+CONFIG_PACKAGE_kmod-nft-tproxy=y
+CONFIG_PACKAGE_kmod-nft-socket=y
+CONFIG_PACKAGE_chinadns-ng=y
+CONFIG_PACKAGE_dns2socks=y
+CONFIG_PACKAGE_ipt2socks=y
+CONFIG_PACKAGE_microsocks=y
+CONFIG_PACKAGE_tcping=y
+CONFIG_PACKAGE_v2ray-geoip=y
+CONFIG_PACKAGE_v2ray-geosite=y
+
+# ---------- 基础运维 ----------
+CONFIG_PACKAGE_luci-app-ttyd=y
+CONFIG_PACKAGE_luci-app-commands=y
+CONFIG_PACKAGE_ca-bundle=y
+CONFIG_PACKAGE_libustream-openssl=y
+CONFIG_PACKAGE_openssh-sftp-server=y
+CONFIG_PACKAGE_curl=y
+CONFIG_PACKAGE_htop=y
+CONFIG_PACKAGE_mtr=y
+CONFIG_PACKAGE_tcpdump=y
+CONFIG_PACKAGE_ethtool=y
+CONFIG_PACKAGE_iperf3=y
+
+# ---------- 网络与性能 ----------
+CONFIG_PACKAGE_luci-app-sqm=y
+CONFIG_PACKAGE_luci-app-ddns=y
+CONFIG_PACKAGE_luci-app-wol=y
+CONFIG_PACKAGE_luci-app-watchcat=y
+CONFIG_PACKAGE_luci-app-wifischedule=y
+CONFIG_PACKAGE_irqbalance=y
+CONFIG_PACKAGE_luci-app-statistics=y
+CONFIG_PACKAGE_luci-app-nlbwmon=y
+CONFIG_PACKAGE_luci-app-temp-status=y
+
+# ---------- 存储 / USB ----------
+CONFIG_PACKAGE_block-mount=y
+CONFIG_PACKAGE_kmod-usb-storage=y
+CONFIG_PACKAGE_kmod-usb-storage-uas=y
+CONFIG_PACKAGE_kmod-fs-ext4=y
+CONFIG_PACKAGE_kmod-fs-exfat=y
+CONFIG_PACKAGE_luci-app-diskman=y
+CONFIG_PACKAGE_luci-app-samba4=y
+
+# ---------- 远程访问与证书 ----------
+CONFIG_PACKAGE_luci-proto-wireguard=y
+CONFIG_PACKAGE_kmod-wireguard=y
+CONFIG_PACKAGE_luci-app-acme=y
+
+# ============================================================
+# NSS 开关：不在 packages 里，属内核/驱动选项，无法在此盲写。
+# 首次编译请按以下步骤补齐本块，然后把结果贴回这里固定下来：
+#   1) make menuconfig
+#   2) 进入 Qualcomm IPQ Options，确认 NSS 相关项全部打开
+#      （NSS 固件版本按需选 11.4，WDS/MESH 需要）
+#   3) 保存后执行：grep -i nss .config >> config.seed
+# 若强行写入不存在的符号，make 不会报错，但会静默失效，
+# 所以第一次一定要人工确认 NSS 是否真的编进内核。
+# ============================================================

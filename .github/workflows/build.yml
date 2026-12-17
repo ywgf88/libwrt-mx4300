@@ -1,0 +1,109 @@
+name: Build LibWrt MX4300
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+env:
+  REPO_URL: https://github.com/LiBwrt/LibWrt.git
+  REPO_BRANCH: 25.12-nss
+  CONFIG_FILE: config.seed
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+    steps:
+      - name: 检出配置仓库
+        uses: actions/checkout@v4
+
+      - name: 释放磁盘空间
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -a -f || true
+          df -h /
+
+      - name: 安装编译依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+            build-essential bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk \
+            gettext gcc-multilib g++-multilib git gperf haveged help2man intltool libc6-dev-i386 \
+            libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev \
+            libncurses5-dev libncursesw5-dev libreadline-dev libssl-dev libtool lrzsz genisoimage \
+            msmtp nano ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip \
+            libpython3-dev qemu-utils rsync scons squashfs-tools subversion swig texinfo \
+            uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
+
+      - name: 恢复 ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ env.REPO_BRANCH }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ env.REPO_BRANCH }}-
+
+      - name: 拉取 LibWrt 源码
+        run: |
+          git clone -b $REPO_BRANCH --depth 1 $REPO_URL libwrt
+          cd libwrt
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: 合并配置并校验
+        run: |
+          cd libwrt
+          cp ../$CONFIG_FILE .config
+          cat ../$CONFIG_FILE >> .config
+          make defconfig
+
+          echo "== 设备定义 =="
+          grep -E 'CONFIG_TARGET_qualcommax_ipq807x_DEVICE_linksys_mx4300=y' .config
+
+          echo "== 代理核心 =="
+          grep -E '^CONFIG_PACKAGE_(sing-box|xray-core)=' .config || echo "sing-box 未显式开启，请检查"
+
+          if grep -q '^CONFIG_PACKAGE_xray-core=y' .config; then
+            echo "!! xray-core 被默认配置带回来了，需要调整 seed"
+            exit 1
+          fi
+
+          echo "== NSS 符号（首次编译必须人工确认）=="
+          grep -i 'nss' .config | head -30 || echo "!! 未发现 NSS 配置，NSS 可能没编进内核"
+
+      - name: 下载源码包
+        run: |
+          cd libwrt
+          make download -j8 || make download -j1 V=s
+
+      - name: 编译固件
+        run: |
+          cd libwrt
+          make -j$(nproc) || make -j1 V=s
+
+      - name: 收集产物
+        run: |
+          mkdir -p out
+          find libwrt/bin/targets/qualcommax/ipq807x -maxdepth 1 -type f \
+            \( -name '*linksys_mx4300*squashfs*' -o -name '*linksys_mx4300*initramfs*' -o -name 'sha256sums' \) \
+            -exec cp {} out/ \;
+          cd out
+          ls -lh
+          sha256sum *squashfs* *initramfs* > SHA256SUMS.txt 2>/dev/null || true
+
+      - name: 上传 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mx4300-${{ github.run_number }}
+          path: out/
+          retention-days: 14
+
+      - name: 发布 Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*
+          generate_release_notes: true
