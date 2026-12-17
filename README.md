@@ -30,7 +30,7 @@ files/                            覆盖进固件的文件（init.d / uci-defaul
 CHANGELOG.md                      每次改动的原因与结论
 ```
 
-CI 的 14 个步骤里，`合并配置并校验` 和 `校验产物` 是两道闸门：前者确认配置真的被 kconfig 认下来（写错名字会被 `defconfig` 静默丢掉），后者确认产物不是空壳、校验和自洽、关键包确实在最终 `config.final` 里。
+CI 的 17 个步骤里，`合并配置并校验` 和 `校验产物` 是两道闸门：前者确认配置真的被 kconfig 认下来（写错名字会被 `defconfig` 静默丢掉），后者确认产物不是空壳、校验和自洽、关键包确实在最终 `config.final` 里。
 
 ## 编译加速
 
@@ -126,6 +126,36 @@ LuCI 里对应的软件包页面由 `luci-app-package-manager` 提供（已编�
   CI 里有反向校验，它一旦回到配置里就构建失败
 - **usteer 做 band steering**：MX4300 单机三频最容易出现“手机死守 2.4G 慢段”，usteer 走 hostapd 的
   ubus 接口把客户端往 5G 推；依赖的 802.11k/v 由 qualcommax 默认的 `wpad-openssl`（full 版）提供
+- **状态首页用 `luci-mod-dashboard`**：官方新仪表盘（实时流量 / LAN 设备 / 无线客户端），和
+  `luci-app-statistics` 的 RRD 曲线互补，只有几百 KB
+- **装 `bcp38` 反源地址伪造**：WAN 侧丢掉源地址不属于本网段的包，几十 KB；`90-mx4300-defaults`
+  里默认把它的 section 绑到 `wan` 并启用
+- **出厂默认值只跑一次**：`90-mx4300-defaults` 用 `system.@system[0].mx4300_defaults` 打标记，
+  避免 sysupgrade 保留配置时把用户手改的 hostname / 时区 / flow_offloading 再改回去
+
+## NSS 负载页
+
+「状态 → NSS 负载」，数据直接取自 `qca-nss-drv` 的 debugfs 统计：
+
+```sh
+cat /sys/kernel/debug/qca-nss-drv/stats/cpu_load_ubi   # 每核 1 秒平均占用率
+cat /proc/sys/dev/nss/clock/current_freq               # NSS 当前频率，随负载自动升降
+```
+
+这两项能直接回答“NSS 到底有没有在干活”：转发大流量时 Core 0 占用会明显上去，时钟也会从
+空闲档升到高频档；如果一直是 0，说明流量没走加速路径。
+
+页面在 `files/` 里以**裸 LuCI 文件**形式下发（不是独立包），共四份：
+
+| 文件 | 作用 |
+|---|---|
+| `files/www/luci-static/resources/view/status/nss-load.js` | 页面本体，3 秒轮询 |
+| `files/usr/share/luci/menu.d/luci-app-nss-load.json` | 菜单项（`admin/status/nss-load`） |
+| `files/usr/share/rpcd/acl.d/luci-app-nss-load.json` | 授权读那两个路径（否则 rpcd 拒绝访问） |
+| `files/etc/init.d/nss-debugfs` | 开机挂 debugfs，OpenWrt 默认不挂 |
+
+没抄 IcySakura 的 `luci-app-mx4300-nss` 是有原因的：它读的是 `nss-wifi-drv` 的 sysfs
+（`/sys/bus/platform/drivers/nss-wifi-drv/*/load`），那套驱动我们没用，路径根本不存在。
 - **tailscale 做点对点组网**：出门直连家里不用端口映射/DDNS，与已有的 wireguard 服务端可共存；
   它会拉 Go 工具链，靠上面的“Go 外部引导”把成本压回去
 
@@ -136,6 +166,17 @@ LuCI 里对应的软件包页面由 `luci-app-package-manager` 提供（已编�
   产物校验/发布保留策略与刷机文档的组织方式（它走官方 snapshot、无 NSS，形态与我们不同）
 - [Openwrt-Passwall](https://github.com/Openwrt-Passwall) — passwall2 与二进制依赖
 - [anothaDev/luci-theme-vantage](https://github.com/anothaDev/luci-theme-vantage) — 主题
+- [JuliusBairaktaris/Qualcommax_NSS_Builder](https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder) — 出厂默认值打标记、BCP38 默认启用
+- [IcySakura/linksys-mx4300-openwrt-nss](https://github.com/IcySakura/linksys-mx4300-openwrt-nss) — 状态页展示 NSS 负载的思路（实现方式换成了 qca-nss-drv 的 debugfs）
+
+### 看着值得抄、查完发现已经是默认
+
+记下来免得下次再折腾一遍：
+
+- `CONFIG_OPENSSL_OPTIMIZE_SPEED` — `package/libs/openssl/Config.in` 里 **default y**，不用写
+- `-mcpu=cortex-a53` — `include/target.mk` 的 `CPU_CFLAGS_cortex-a53` 已经把目标优化默认设成这个，
+  只有 `+crc` 是额外收益，为了这点去覆盖 `CONFIG_TARGET_OPTIMIZATION` 不值
+- `kmod-ramoops` — 装了也抓不到崩溃，DTS 里得先给 pstore 预留内存段
 
 ## 刷机注意
 

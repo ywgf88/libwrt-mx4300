@@ -1,0 +1,28 @@
+#!/bin/sh /etc/rc.common
+# NSS 负载数据来自 qca-nss-drv 的 debugfs 节点
+#   /sys/kernel/debug/qca-nss-drv/stats/cpu_load_ubi
+# OpenWrt 默认不挂 debugfs，这里在启动时补挂，LuCI 的「NSS 负载」页才有数据。
+
+START=95
+STOP=10
+USE_PROCD=0
+
+DEBUGFS_PATH=/sys/kernel/debug
+PROBE_FILE="$DEBUGFS_PATH/qca-nss-drv/stats/cpu_load_ubi"
+
+start() {
+	# 已挂载（用户或别的脚本挂过）就不重复挂
+	mountpoint -q "$DEBUGFS_PATH" || {
+		mkdir -p "$DEBUGFS_PATH"
+		mount -t debugfs none "$DEBUGFS_PATH" 2>/dev/null || true
+	}
+
+	# qca-nss-drv 是异步加载的，它的 debugfs 目录出现在那之后；
+	# 这里只做一次探测，页面自己会处理"还没有数据"的情况。
+	[ -r "$PROBE_FILE" ] || logger -t nss-debugfs "NSS stats not exposed yet (driver not loaded?)"
+}
+
+stop() {
+	# 不卸载 debugfs：可能有别的组件在用
+	:
+}

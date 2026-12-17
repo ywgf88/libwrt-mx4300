@@ -1,5 +1,11 @@
 #!/bin/sh
-# MX4300 出厂默认值（只在首次启动 / 恢复出厂后执行，sysupgrade 保留配置时不会重复跑）
+# MX4300 出厂默认值。
+#
+# 这个文件随镜像下发，sysupgrade 保留配置时会跟着回来并再跑一次。
+# 所以用 uci 里的标记记录"已执行过"，避免每次升级都把你手改过的
+# hostname / 时区 / flow_offloading 悄悄改回去。
+# 想重新应用：uci delete system.@system[0].mx4300_defaults && reboot
+[ "$(uci -q get system.@system[0].mx4300_defaults)" = 1 ] && exit 0
 
 # 时区与主机名
 uci -q set system.@system[0].hostname='MX4300'
@@ -8,6 +14,20 @@ uci -q set system.@system[0].zonename='Asia/Shanghai'
 
 # 关掉软件 flow offload：NSS/ECM 是硬件路径，软件 offload 会让 SQM 与 conntrack 统计失效
 uci -q set firewall.@defaults[0].flow_offloading='0'
+
+# BCP38 反源地址伪造：所有 section 打开并绑到 wan
+if [ -f /etc/config/bcp38 ]; then
+	for s in $(uci -q show bcp38 | sed -n 's/^bcp38\.\([^.=]*\)=.*/\1/p'); do
+		uci -q set bcp38.$s.enabled='1'
+		uci -q set bcp38.$s.interface='wan'
+	done
+	uci -q commit bcp38
+fi
+
+# debugfs 挂载（「NSS 负载」页依赖它）
+/etc/init.d/nss-debugfs enable 2>/dev/null || true
+
+uci -q set system.@system[0].mx4300_defaults='1'
 
 uci -q commit system
 uci -q commit firewall

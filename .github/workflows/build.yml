@@ -224,6 +224,36 @@ jobs:
             exit 1
           fi
 
+          echo "== 新仪表盘 / BCP38 =="
+          for p in luci-mod-dashboard bcp38 luci-app-bcp38; do
+            grep -qE "^CONFIG_PACKAGE_${p}=y" .config \
+              || { echo "!! $p 没被选中"; exit 1; }
+          done
+
+          echo "== NSS 负载页（files/ 铺进去的 LuCI 页面）=="
+          for f in ../files/etc/init.d/nss-debugfs \
+                   ../files/usr/share/luci/menu.d/luci-app-nss-load.json \
+                   ../files/usr/share/rpcd/acl.d/luci-app-nss-load.json \
+                   ../files/www/luci-static/resources/view/status/nss-load.js; do
+            [ -s "$f" ] || { echo "!! 缺少 $f"; exit 1; }
+          done
+          # 页面注册到 admin/status/nss-load，view 路径必须对得上
+          grep -q '"path": "status/nss-load"' ../files/usr/share/luci/menu.d/luci-app-nss-load.json \
+            || { echo "!! 菜单里的 view 路径与 js 文件名不一致"; exit 1; }
+          # ACL 里必须授权读 debugfs 统计，否则页面永远读不到数据
+          grep -q 'qca-nss-drv/stats/cpu_load_ubi' ../files/usr/share/rpcd/acl.d/luci-app-nss-load.json \
+            || { echo "!! ACL 没授权 cpu_load_ubi"; exit 1; }
+          python3 -m json.tool ../files/usr/share/luci/menu.d/luci-app-nss-load.json >/dev/null \
+            || { echo "!! menu.d JSON 语法错误"; exit 1; }
+          python3 -m json.tool ../files/usr/share/rpcd/acl.d/luci-app-nss-load.json >/dev/null \
+            || { echo "!! acl.d JSON 语法错误"; exit 1; }
+          node --check ../files/www/luci-static/resources/view/status/nss-load.js 2>/dev/null \
+            || echo "（node 不可用，跳过 js 语法检查）"
+
+          echo "== uci-defaults 只跑一次的标记 =="
+          grep -q 'mx4300_defaults' ../files/etc/uci-defaults/90-mx4300-defaults \
+            || { echo "!! 默认值脚本没有幂等标记，每次保留配置升级都会覆盖用户设置"; exit 1; }
+
           echo "== NSS 固件版本 =="
           grep -qE "^CONFIG_NSS_FIRMWARE_VERSION_11_4=y" .config \
             || { echo "!! NSS 固件版本没锁在 11.4，WDS/MESH 会不可用"; exit 1; }

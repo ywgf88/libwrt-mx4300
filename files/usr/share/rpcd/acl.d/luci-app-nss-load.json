@@ -1,0 +1,11 @@
+{
+	"luci-app-nss-load": {
+		"description": "Grant read access to NSS core load telemetry",
+		"read": {
+			"file": {
+				"/sys/kernel/debug/qca-nss-drv/stats/cpu_load_ubi": [ "read" ],
+				"/proc/sys/dev/nss/clock/current_freq": [ "read" ]
+			}
+		}
+	}
+}

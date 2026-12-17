@@ -1,5 +1,28 @@
 # 变更记录
 
+## v1.4.0 — 2026-12-17
+
+从三个参考项目里挑出真正能用的，其余（PPE qdisc、nss-wifi-drv、签名 OTA、IKEv2、LTO/MOLD）都不适配或已否决。
+
+### 新增
+
+- **NSS 负载页**（「状态 → NSS 负载」）：裸 LuCI 文件下发，含 view / menu.d / acl.d / debugfs 挂载 init 四份。
+  读 `qca-nss-drv` 的 `/sys/kernel/debug/qca-nss-drv/stats/cpu_load_ubi`（每核 1 秒平均占用）与
+  `/proc/sys/dev/nss/clock/current_freq`（NSS 频率），用来确认流量真的走了加速路径。
+  没有照搬 `luci-app-mx4300-nss`：它读 `nss-wifi-drv` 的 sysfs，我们不跑那套驱动。
+- **`luci-mod-dashboard`**：官方新仪表盘，实时流量 / LAN 设备 / 无线客户端。
+- **`bcp38` + `luci-app-bcp38`**：WAN 侧反源地址伪造，默认绑 `wan` 并启用。
+
+### 修正
+
+- **出厂默认值不再覆盖用户设置**：`90-mx4300-defaults` 加 `system.@system[0].mx4300_defaults` 幂等标记。
+  这个文件随镜像下发，保留配置的 sysupgrade 会把它带回来再跑一遍，之前会把用户改过的
+  hostname / 时区 / flow_offloading 静默改回去。
+
+### 查过但没改
+
+- `CONFIG_OPENSSL_OPTIMIZE_SPEED` 已是 `default y`；`-mcpu=cortex-a53` 已由 `include/target.mk` 默认设置。
+
 ## v1.3.9 — 2026-12-17
 
 ### 参考 ln1301-nss / mx4300-openwrt-nss 落地的三项

@@ -1,0 +1,13 @@
+{
+	"admin/status/nss-load": {
+		"title": "NSS 负载",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "status/nss-load"
+		},
+		"depends": {
+			"acl": [ "luci-app-nss-load" ]
+		}
+	}
+}

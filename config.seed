@@ -104,6 +104,12 @@ CONFIG_PACKAGE_luci-app-statistics=y
 # 不存在，写了也会被 defconfig 静默丢掉）
 CONFIG_PACKAGE_collectd-mod-thermal=y
 CONFIG_PACKAGE_luci-app-nlbwmon=y
+# 新仪表盘（状态首页）：实时流量 / LAN 设备 / 无线客户端，比 statistics 那套 RRD 图直观。
+# 官方 LuCI 模块，只有几百 KB，和 statistics 不冲突
+CONFIG_PACKAGE_luci-mod-dashboard=y
+# BCP38 反源地址伪造：WAN 侧丢掉源地址不属于本网段的包，几十 KB
+CONFIG_PACKAGE_bcp38=y
+CONFIG_PACKAGE_luci-app-bcp38=y
 
 # ---------- 双分区一键切换 ----------
 # 该 app 自带 linksys-mx4300.json，可在 LuCI 里切 boot_part 重启到另一套系统，正好配方案 A 回滚
