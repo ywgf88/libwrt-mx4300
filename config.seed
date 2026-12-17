@@ -149,6 +149,14 @@ CONFIG_PACKAGE_luci-app-tailscale-community=y
 CONFIG_GOLANG_EXTERNAL_BOOTSTRAP_ROOT="/usr/lib/go"
 # CONFIG_GOLANG_BUILD_BOOTSTRAP is not set
 
+# ---------- ImageBuilder ----------
+# target/imagebuilder/Config.in 里 `default BUILDBOT`（正常为 n），不显式打开就不会产出。
+# 产出的是 libwrt-imagebuilder-qualcommax-ipq807x.Linux-x86_64.tar.zst，
+# 日常只改包时用它 10 分钟重打包，不必再等两小时全量编译。
+CONFIG_IB=y
+# 保留自带包仓库（IB_STANDALONE=y）：否则 passwall2 / vantage 这些第三方 feed 的包拿不到
+CONFIG_IB_STANDALONE=y
+
 # ---------- 编译加速：ccache ----------
 # CCACHE 在 DEVEL 菜单里，unset 掉 DEVEL 的话打开 CCACHE 会被静默丢弃（CI 里的缓存步骤就白挂）
 CONFIG_DEVEL=y

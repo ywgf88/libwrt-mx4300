@@ -50,13 +50,37 @@ CI 的 14 个步骤里，`合并配置并校验` 和 `校验产物` 是两道闸
 
 | 文件 | 用途 |
 |---|---|
-| `*linksys_mx4300*squashfs-sysupgrade.bin` | 正式刷机镜像 |
-| `*initramfs*` | 救砖用临时系统（若构建产生） |
+| `*linksys_mx4300*squashfs-sysupgrade.bin` | 日常升级（LuCI 或 `sysupgrade`） |
+| `*linksys_mx4300*squashfs-factory.bin` | **原厂后台直刷**（`fwupdate.html`），不必先装官方 OpenWrt |
+| `*initramfs-uImage.itb` | 救砖用临时系统（内存盘，不写闪存） |
+| `*imagebuilder*.tar.zst` | 只随 tag 发布，用于本地快速重打包（见下节） |
 | `SHA256SUMS.txt` | 全部产物的校验和，刷机前 `sha256sum -c` 自查 |
 | `BUILD-INFO.txt` | 源 commit、三条插件 feed 的钉版本、`config.final` 的 sha256、Go 版本 |
 | `config.final` / `nss-symbols.txt` | 最终配置与 NSS 符号，用于复查“配了不生效” |
 
 发布后会自动**只保留最近 3 个 Release**（artifact 另算，保留 14 天）。老版本靠 git tag 仍可完整复现，不会丢。
+
+固件本体里也写了一份构建信息，刷完可以直接在设备上查：
+
+```sh
+cat /etc/mx4300-firmware/build-info
+```
+
+## 用 ImageBuilder 快速重打包
+
+只改插件（加个包、删个包）时，不要重跑两小时的全量编译——用 Release 里的 ImageBuilder，十分钟出镜像：
+
+```sh
+tar --zstd -xf libwrt-imagebuilder-qualcommax-ipq807x.Linux-x86_64.tar.zst
+cd libwrt-imagebuilder-*/
+make image PROFILE=linksys_mx4300 \
+  PACKAGES="luci-app-passwall2 sing-box -luci-app-usteer"
+# 产物在 bin/targets/qualcommax/ipq807x/
+```
+
+`CONFIG_IB_STANDALONE=y`，所以 ImageBuilder 里自带本次构建的包仓库（含 passwall2 / vantage 这些第三方 feed 的包），断网也能打包。
+
+**限制**：ImageBuilder 只能增删包，**改不了内核、驱动、DTS 和分区补丁**。要动这些仍然得走全量编译。
 
 ## 包管理器与常用命令
 
@@ -115,8 +139,9 @@ LuCI 里对应的软件包页面由 `luci-app-package-manager` 提供（已编�
 
 ## 刷机注意
 
+- **首次从原厂固件刷入**：登录 `192.168.1.1`（密码在机身贴纸）→ 点底部 `CA` → Connectivity → 选 `squashfs-factory.bin`；找不到上传口就访问 `https://192.168.1.1/fwupdate.html`
+- 已经是 OpenWrt（官方的或本项目的）：LuCI「系统 → 备份/升级」刷 `squashfs-sysupgrade.bin`，跨树升级**不要保留配置**
 - 每套固件槽的 `IMAGE_SIZE` 为 167MB，双分区各一套，当前配置约 60MB，剩余约 100MB
-- 从官方 OpenWrt 或 ImmortalWrt 切到本项目属于跨树升级，**sysupgrade 不要保留配置**
 - 保留分区：`art`、`devinfo`、`u_env`、`s_env` 绝不能擦
 - 回退：另一分区保持旧固件，`fw_setenv boot_part` 切换即可
 

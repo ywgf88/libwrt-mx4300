@@ -1,5 +1,17 @@
 # 变更记录
 
+## v1.3.9 — 2026-12-17
+
+### 参考 ln1301-nss / mx4300-openwrt-nss 落地的三项
+
+- **ImageBuilder**：`CONFIG_IB=y` + `CONFIG_IB_STANDALONE=y`。`target/imagebuilder/Config.in` 里
+  `default BUILDBOT`（正常为 n），不显式打开根本不会产出。产物随 tag 进 Release、不进 artifact
+  （它有几百 MB，artifact 会吃配额）。以后只改插件时用它十分钟重打包，不必再等两小时全量编译。
+- **构建信息写进固件**：`/etc/mx4300-firmware/build-info`，记录 tag、run、源 commit、三条 feed 钉版本、
+  `config.final` 的 sha256、Go 版本。之前只有 Release 旁的 `BUILD-INFO.txt`，刷到设备上就查不到是哪版。
+- **产物校验补齐 factory.bin**：`factory.bin` 其实一直在发（`*squashfs*` 通配顺带收进来的），
+  但没有任何断言保护，改动通配就会静默丢失；现在显式校验存在且 ≥20MB，README 也写清了原厂后台直刷的路径。
+
 ## v1.3.8 — 2026-12-17
 
 ### 参考 yahuisme/mx4200-immortalwrt 落地的两项工程改进

@@ -254,6 +254,26 @@ jobs:
           mkdir -p ../build-info
           cp .config ../build-info/config.final
           grep -i 'nss' .config > ../build-info/nss-symbols.txt || true
+
+          # 构建信息同时写进固件本体：/etc/mx4300-firmware/build-info
+          # （release 里的 BUILD-INFO.txt 只有下载的人看得到，刷到设备上就查不到这台是哪版了）
+          mkdir -p files/etc/mx4300-firmware
+          {
+            echo "device        : linksys_mx4300"
+            echo "tag           : ${{ github.ref_name }}"
+            echo "run           : ${{ github.run_number }} (${{ github.run_id }})"
+            echo "built_at_utc  : $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "base          : $REPO_URL ($REPO_BRANCH)"
+            echo "base_commit   : $(git log -1 --format='%H %ad' --date=iso)"
+            echo "vantage       : $(git -C feeds/vantage log -1 --format='%H' 2>/dev/null || echo unknown)"
+            echo "passwall2     : $(git -C feeds/passwall2 log -1 --format='%H' 2>/dev/null || echo unknown)"
+            echo "pw_packages   : $(git -C feeds/passwall_packages log -1 --format='%H' 2>/dev/null || echo unknown)"
+            echo "config_sha256 : $(sha256sum .config | cut -d' ' -f1)"
+            echo "go_bootstrap  : $(/usr/lib/go/bin/go version 2>/dev/null || echo unknown)"
+          } > files/etc/mx4300-firmware/build-info
+          test -s files/etc/mx4300-firmware/build-info || { echo "!! build-info 没写成功"; exit 1; }
+          echo "== 固件内置构建信息 =="
+          cat files/etc/mx4300-firmware/build-info
           {
             echo "### NSS 符号（前 40 行）"
             echo '```'
@@ -319,10 +339,17 @@ jobs:
           # 只有本体没有插件的镜像约 45MB，低于 20MB 说明打包出错
           [ "$SIZE" -ge 20000000 ] || { echo "!! 镜像只有 $SIZE 字节，明显不完整"; exit 1; }
 
-          # 2) 校验和能自洽
+          # 2) 原厂后台直刷用的 factory.bin 也要有（它靠 *squashfs* 通配进来的，容易被改动带丢）
+          FAC=$(ls *linksys_mx4300*squashfs-factory.bin 2>/dev/null | head -1)
+          [ -n "$FAC" ] || { echo "!! 缺 factory.bin，原厂后台无法直刷"; exit 1; }
+          FSIZE=$(stat -c%s "$FAC")
+          echo "factory   : $FAC  ${FSIZE} bytes"
+          [ "$FSIZE" -ge 20000000 ] || { echo "!! factory.bin 只有 $FSIZE 字节"; exit 1; }
+
+          # 3) 校验和能自洽
           sha256sum -c SHA256SUMS.txt || { echo "!! SHA256SUMS 校验不通过"; exit 1; }
 
-          # 3) 关键配置证据在不在（用来复查"配了不生效"）
+          # 4) 关键配置证据在不在（用来复查"配了不生效"）
           for f in config.final nss-symbols.txt BUILD-INFO.txt; do
             [ -s "$f" ] || { echo "!! 缺 $f，构建记录不完整"; exit 1; }
           done
@@ -330,6 +357,28 @@ jobs:
             || { echo "!! 最终配置里没有 tailscale"; exit 1; }
           grep -q 'CONFIG_PACKAGE_usteer=y' config.final \
             || { echo "!! 最终配置里没有 usteer"; exit 1; }
+
+      # ImageBuilder 只随 tag 进 Release，不走 artifact：
+      # 它有几百 MB，Actions artifact 会吃存储配额，而 Release asset 不占。
+      - name: 收集 ImageBuilder
+        run: |
+          mkdir -p out-ib
+          IB=$(find libwrt/bin/targets/qualcommax/ipq807x -maxdepth 1 -type f \
+                 -name '*imagebuilder*' -a -name '*.tar.zst' | head -1)
+          if [ -z "$IB" ]; then
+            echo "!! CONFIG_IB=y 但没产出 ImageBuilder，检查 target/imagebuilder 是否被编"
+            exit 1
+          fi
+          cp "$IB" out-ib/
+          ls -lh out-ib/
+          echo "ImageBuilder: $(basename "$IB")"
+          {
+            echo "### ImageBuilder"
+            echo '```'
+            ls -lh out-ib/ | sed '1d'
+            echo '```'
+            echo "改包不必重编：解包后 \`make image PROFILE=linksys_mx4300 PACKAGES=\"...\"\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: 上传 artifact
         uses: actions/upload-artifact@v4
@@ -342,7 +391,9 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: out/*
+          files: |
+            out/*
+            out-ib/*
           generate_release_notes: true
 
       # artifact 只留 14 天，Release 也别无限堆；保留最近 3 个版本，老版本靠 git tag 仍可复现
