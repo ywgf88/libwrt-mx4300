@@ -170,11 +170,15 @@ jobs:
             exit 1
           fi
 
-          echo "== 备用 WAN（mwan3 + RNDIS）=="
-          for p in mwan3 luci-app-mwan3 kmod-usb-net-rndis; do
+          echo "== 备用 WAN（mwan3 + RNDIS/IPheth）=="
+          for p in mwan3 luci-app-mwan3 kmod-usb-net-rndis kmod-usb-net-ipheth usbmuxd; do
             grep -qE "^CONFIG_PACKAGE_${p}=y" .config \
               || { echo "!! $p 没被选中"; exit 1; }
           done
+
+          echo "== NSS qdisc 模块预加载 =="
+          grep -q "qca_nss_qdisc" ../files/etc/modules.d/60-nss-qdisc \
+            || { echo "!! modules.d 里没有 qca_nss_qdisc，NSS SQM 会起不来"; exit 1; }
 
           echo "== NSS 版 SQM（nss-zk.qos + shaper/igs）=="
           # 脚本包必须在，否则 LuCI 里只有 cake/fq_codel，整形全落回 CPU

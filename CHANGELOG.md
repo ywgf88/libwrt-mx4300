@@ -1,5 +1,16 @@
 # 变更记录
 
+## v1.3.6 — 2026-12-17
+
+### 第二轮复核发现的“会静默失效”问题
+
+- **NSS qdisc 模块没有 AUTOLOAD**：`qca-nss-clients` 里 `qca-nss-drv-qdisc` / `-igs` 两个 KernelPackage 都没写
+  `AUTOLOAD`，开机不会自动加载，SQM 选 `nss-zk.qos` 会直接报 `Unknown qdisc nsstbl`。
+  新增 `files/etc/modules.d/60-nss-qdisc`（`ifb` → `qca_nss_qdisc` → `act_nssmirred`），CI 加对应校验。
+- **iPhone USB 共享缺驱动**：原来只有 `kmod-usb-net-rndis`（Android），补 `kmod-usb-net-ipheth` + `usbmuxd`，
+  备用 WAN 不再只认安卓机。
+- 上一轮 v1.3.5 的配置校验已通过：ksmbd 选中、samba4 消失、NSS 固件锁 11.4、passwall2 两条 feed 钉版本都正常。
+
 ## v1.3.5 — 2026-12-17
 
 ### 按复核结论落地的三项

@@ -56,7 +56,9 @@ LuCI 里对应的软件包页面由 `luci-app-package-manager` 提供（已编�
 - **温度看 collectd 的 thermal 插件**：`luci-app-temp-status` 在 immortalwrt 25.12 的 luci feed 里
   不存在（写了会被 defconfig 静默丢掉），改用 `collectd-mod-thermal` 在“统计 → 图表”里看曲线
 - **USB 侧补齐**：`kmod-usb-net-rtl8152`（2.5G 网卡）、`kmod-fs-ntfs3`（NTFS 盘）、`usbutils`（lsusb）、
-  `kmod-tun`（TUN 方案备用），都是几十 KB
+  `kmod-tun`（TUN 方案备用）、`kmod-usb-net-ipheth` + `usbmuxd`（iPhone USB 共享），都是几十 KB
+- **NSS shaper 模块开机手动加载**：`qca-nss-drv-qdisc` / `-igs` 在 nss-packages 里没写 `AUTOLOAD`，
+  靠 `files/etc/modules.d/60-nss-qdisc` 显式 modprobe，否则 SQM 的 `nss-zk.qos` 起不来
 - **软件 flow offload 在 uci-defaults 里显式关掉**：NSS/ECM 是硬件加速路径，软件 offload 会让 SQM 失效
 
 ## 刷机注意

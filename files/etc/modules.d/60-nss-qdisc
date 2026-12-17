@@ -1,0 +1,6 @@
+# NSS 的 shaper / IGS 模块没有 AUTOLOAD（qca-nss-clients 里这两个 KernelPackage 没写 AUTOLOAD），
+# 不手动加载的话，SQM 选 nss-zk.qos 会报 "Unknown qdisc nsstbl" / tc 命令直接失败。
+# ifb 放最前面，act_nssmirred 依赖它做入口整形。
+ifb
+qca_nss_qdisc
+act_nssmirred
