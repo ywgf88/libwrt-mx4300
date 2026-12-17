@@ -44,7 +44,10 @@ LuCI 里对应的软件包页面由 `luci-app-package-manager` 提供（已编�
 - **文件管理用官方 `luci-app-filemanager`**：约 100KB，只要 luci-base，web 栈仍是 uhttpd。
   曾试过 QuickFile（Rust + Vue，带终端和编辑器），但它硬依赖 `luci-nginx`，且 CI 里 Rust 工具链
   两次都建不起来，已放弃；真需要时等固件跑稳再单独装
-- **代理走 Passwall2 单 sing-box**：passwall2 不在 immortalwrt feed，需单独挂 `Openwrt-Passwall/*` 两条 feed
+- **代理走 Passwall2 单 sing-box**：passwall2 不在 immortalwrt feed，需单独挂 `Openwrt-Passwall/*` 两条 feed，
+  CI 里钉到 2026-12-16 验证过的 commit（`openwrt-passwall2@16297c037ff3`、`openwrt-passwall-packages@aa4d4d7cc8b3`）
+- **共享用 ksmbd 不用 samba4**：`ksmbd-server` 是内核态 SMB，省掉 smbd 用户态和一串 samba 库；
+  Time Machine 需要 `vfs objects = fruit streams_xattr`，若实测不稳再换回 samba4
 - **SQM 用 `nss-zk.qos` 而不是 cake**：`sqm-scripts-nss` 只提供这一个脚本，配合
   `kmod-qca-nss-drv-qdisc` / `-igs`（`NSS_DRV_SHAPER_ENABLE` / `NSS_DRV_IGS_ENABLE` 必须显式打开）
   由 NSS 做整形，千兆线不占 CPU；代价是没有 cake 的 diffserv 分类，且只对加速路径生效

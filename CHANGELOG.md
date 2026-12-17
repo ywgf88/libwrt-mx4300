@@ -1,5 +1,18 @@
 # 变更记录
 
+## v1.3.5 — 2026-12-17
+
+### 按复核结论落地的三项
+
+- **共享服务 samba4 → ksmbd**：换 `luci-app-ksmbd`（依赖 `ksmbd-server` + `kmod-fs-ksmbd`），
+  内核态 SMB，省掉 smbd 用户态与 samba 一堆库；CI 加“samba4 不许回来”的反向校验。
+  Time Machine 要用 `vfs objects = fruit streams_xattr`，实测不稳再回退 samba4。
+- **passwall2 两条 feed 钉 commit**：`openwrt-passwall2@16297c037ff3`、
+  `openwrt-passwall-packages@aa4d4d7cc8b3`（2026-12-16），和 Vantage 一样加了 unshallow + checkout 的写法，
+  失败时打印提示但不中断（跟随 main HEAD）。
+- **NSS 固件版本锁 11.4**：`NSS_FIRMWARE_VERSION_11_4` 本是 nss-packages 的默认档，写死防止上游改默认，
+  也是 WDS/MESH 的前提；CI 加对应校验。
+
 ## v1.3.4 — 2026-12-17
 
 ### 全量复核后补的漏项

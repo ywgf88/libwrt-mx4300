@@ -77,6 +77,18 @@ jobs:
             || echo "!! 钉版本失败，本次使用 feeds/vantage 的 main HEAD"
           git -C feeds/vantage log -1 --format='vantage @ %h %ad %s' --date=short
 
+          # passwall2 / passwall-packages 同样钉版本（2026-12-16 验证过的一组），
+          # 上游 main 改依赖或换核心时不会把固件构建带崩；升版就改这两个 sha
+          git -C feeds/passwall2 fetch --unshallow -q || true
+          git -C feeds/passwall2 checkout -q 16297c037ff3 \
+            || echo "!! passwall2 钉版本失败，本次跟随 main HEAD"
+          git -C feeds/passwall2 log -1 --format='passwall2 @ %h %ad %s' --date=short
+
+          git -C feeds/passwall_packages fetch --unshallow -q || true
+          git -C feeds/passwall_packages checkout -q aa4d4d7cc8b3 \
+            || echo "!! passwall-packages 钉版本失败，本次跟随 main HEAD"
+          git -C feeds/passwall_packages log -1 --format='passwall-packages @ %h %ad %s' --date=short
+
           ./scripts/feeds install -a
 
       # 源码包缓存：放在 clone 之后（否则 libwrt 目录已存在会让 git clone 失败）；
@@ -178,10 +190,20 @@ jobs:
 
           echo "== 新增运维包 =="
           for p in luci-app-package-manager luci-app-advanced-reboot collectd-mod-thermal \
-                   usbutils kmod-fs-ntfs3 kmod-usb-net-rtl8152 kmod-tun; do
+                   luci-app-ksmbd usbutils kmod-fs-ntfs3 kmod-usb-net-rtl8152 kmod-tun; do
             grep -qE "^CONFIG_PACKAGE_${p}=y" .config \
               || { echo "!! $p 没被选中，检查是否已在 feed 里改名"; exit 1; }
           done
+          # samba4 已被 ksmbd 取代，别两边都进固件
+          if grep -qE "^CONFIG_PACKAGE_luci-app-samba4=y" .config; then
+            echo "!! luci-app-samba4 又回来了，与 ksmbd 重复"
+            exit 1
+          fi
+
+          echo "== NSS 固件版本 =="
+          grep -qE "^CONFIG_NSS_FIRMWARE_VERSION_11_4=y" .config \
+            || { echo "!! NSS 固件版本没锁在 11.4，WDS/MESH 会不可用"; exit 1; }
+          grep -E "^CONFIG_NSS_FIRMWARE_VERSION_1" .config
 
           echo "== 编译加速（ccache）=="
           grep -E '^CONFIG_(DEVEL|CCACHE|CCACHE_DIR)=' .config
