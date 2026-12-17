@@ -24,6 +24,27 @@ if [ -f /etc/config/bcp38 ]; then
 	uci -q commit bcp38
 fi
 
+# 出厂只跑 IPv4：LAN 停掉 RA/DHCPv6，wan6 不再向上游要前缀。
+# 理由：v6 开着却不进代理（passwall2 的 ipv6_tproxy 默认 0）时，双栈站点会优先用 AAAA
+# 直连绕过 sing-box，表现成"代理明明是通的，有些站却打不开/很慢"。
+# 想恢复双栈：
+#   uci set dhcp.lan.ra='server'; uci set dhcp.lan.dhcpv6='server'
+#   uci delete network.wan6.disabled; /etc/init.d/odhcpd enable
+#   /etc/init.d/network reload; /etc/init.d/dhcpd reload
+if uci -q get dhcp.lan >/dev/null 2>&1; then
+	uci -q set dhcp.lan.ra='disabled'
+	uci -q set dhcp.lan.dhcpv6='disabled'
+	uci -q set dhcp.lan.ra_slaac='0'
+	uci -q set dhcp.odhcpd.enabled='0'
+	uci -q commit dhcp
+fi
+if uci -q get network.wan6 >/dev/null 2>&1; then
+	uci -q set network.wan6.disabled='1'
+	uci -q commit network
+fi
+# 本固件的 odhcpd 是 odhcpd-ipv6only，LAN 不广播就没有活干，直接摘掉开机启动
+/etc/init.d/odhcpd disable 2>/dev/null || true
+
 # debugfs 挂载（「NSS 负载」页依赖它）
 /etc/init.d/nss-debugfs enable 2>/dev/null || true
 

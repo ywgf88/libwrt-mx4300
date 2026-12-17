@@ -10,6 +10,10 @@
   不设 `net.core.default_qdisc=fq`：SQM 会在 wan/lan 挂 `nss-zk.qos`，默认 fq 只是多一层空队列，
   且 4.13 之后 BBR 用内核内置 pacing，不依赖 fq。
 - CI 增加 BBR 断言：两个 kmod 必须选中、sysctl 文件必须存在且内容正确。
+- **出厂关闭 IPv6（只跑 IPv4）**：`90-mx4300-defaults` 里停掉 LAN 的 RA 与 DHCPv6、关掉 `wan6`、
+  摘掉 `odhcpd` 的开机启动。原因是 passwall2 的 `ipv6_tproxy` 默认 0，v6 流量不进代理，
+  双栈站点优先 AAAA 时会绕过 sing-box（表现为“代理通、个别站打不开”）。恢复方法写在脚本注释里。
+  CI 对这三处都加了断言，缺一处就构建失败。
 
 ### 说明
 

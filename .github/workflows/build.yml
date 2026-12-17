@@ -266,6 +266,15 @@ jobs:
           grep -q 'mx4300_defaults' ../files/etc/uci-defaults/90-mx4300-defaults \
             || { echo "!! 默认值脚本没有幂等标记，每次保留配置升级都会覆盖用户设置"; exit 1; }
 
+          echo "== 出厂 IPv6 关闭（只跑 IPv4）=="
+          # v6 不进代理时会绕过 sing-box，所以默认整套关掉；三处缺一处都可能漏 v6
+          grep -q "dhcp.lan.ra='disabled'" ../files/etc/uci-defaults/90-mx4300-defaults \
+            || { echo "!! LAN 的 RA 没关，设备照样能 SLAAC 拿到 v6 地址"; exit 1; }
+          grep -q "dhcp.lan.dhcpv6='disabled'" ../files/etc/uci-defaults/90-mx4300-defaults \
+            || { echo "!! LAN 的 DHCPv6 没关"; exit 1; }
+          grep -q "network.wan6.disabled='1'" ../files/etc/uci-defaults/90-mx4300-defaults \
+            || { echo "!! wan6 没关，路由器仍会向上游要 PD 前缀"; exit 1; }
+
           echo "== NSS 固件版本 =="
           grep -qE "^CONFIG_NSS_FIRMWARE_VERSION_11_4=y" .config \
             || { echo "!! NSS 固件版本没锁在 11.4，WDS/MESH 会不可用"; exit 1; }
