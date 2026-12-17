@@ -1,5 +1,16 @@
 # 变更记录
 
+## v1.3.2 — 2026-12-17
+
+### 文件管理器：QuickFile 换成官方 filemanager
+
+- v1.3.0 / v1.3.1 两轮都失败在"预编译 Rust 工具链"（一两分钟即退出，`.../rust/compile` 与
+  `.../rust/host/compile` 两种写法都试过；Actions 日志需 admin 权限，未能取到真实报错）。
+- 决策：放弃 QuickFile，改用 immortalwrt 自带的 `luci-app-filemanager`（约 100KB，仅依赖 luci-base）。
+- 连带清理：移除 `quickfile`、`luci-app-quickfile`、`luci-nginx` 三个包、CI 里的 QuickFile 克隆步骤
+  与 Rust 预编译步骤，web 栈保持 uhttpd（不再被 nginx 顶掉）。
+- CI 校验改为：`luci-app-filemanager` 必须在，`quickfile` / `luci-nginx` 若回来即 fail。
+
 ## v1.3.0 — 2026-12-17
 
 ### 补齐 Passwall2（重要修复）

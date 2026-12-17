@@ -70,22 +70,6 @@ jobs:
 
           ./scripts/feeds install -a
 
-      - name: 引入 QuickFile（第三方文件管理器，Rust）
-        run: |
-          cd libwrt
-          # 不是 feed，官方 README 要求整仓克隆后取两个子包
-          git clone -q https://github.com/sbwml/luci-app-quickfile.git /tmp/quickfile-src
-          git -C /tmp/quickfile-src checkout -q ef2ca5d16ad1 \
-            || { echo "!! 钉版本失败"; exit 1; }
-          git -C /tmp/quickfile-src log -1 --format='quickfile @ %h %ad %s' --date=short
-
-          mkdir -p package/quickfile
-          cp -a /tmp/quickfile-src/luci-app-quickfile /tmp/quickfile-src/quickfile /tmp/quickfile-src/LICENSE package/quickfile/
-          grep -q 'PKG_NAME:=quickfile' package/quickfile/quickfile/Makefile || { echo "!! quickfile Makefile 不对"; exit 1; }
-          grep -q 'LUCI_TITLE' package/quickfile/luci-app-quickfile/Makefile || { echo "!! luci-app-quickfile Makefile 不对"; exit 1; }
-          echo "== package/quickfile =="
-          find package/quickfile -maxdepth 2 -name Makefile
-
       - name: 应用分区补丁 + 覆盖文件
         run: |
           cd libwrt
@@ -146,11 +130,14 @@ jobs:
           done
           grep -E '^CONFIG_PACKAGE_luci-(theme|app)-vantage=' .config
 
-          echo "== QuickFile 文件管理器（Rust + nginx）=="
-          for p in quickfile luci-app-quickfile luci-nginx; do
-            grep -qE "^CONFIG_PACKAGE_${p}=y" .config \
-              || { echo "!! $p 没被选中（quickfile 在 package/quickfile，luci-nginx 是它的依赖）"; exit 1; }
-          done
+          echo "== 文件管理器（官方 filemanager）=="
+          grep -qE "^CONFIG_PACKAGE_luci-app-filemanager=y" .config \
+            || { echo "!! luci-app-filemanager 没被选中"; exit 1; }
+          # 别再让 quickfile 混进来：它会把 luci-nginx 一起拉走，uhttpd 被换掉
+          if grep -qE "^CONFIG_PACKAGE_(quickfile|luci-nginx)=y" .config; then
+            echo "!! quickfile / luci-nginx 又回到配置里了"
+            exit 1
+          fi
 
           echo "== 备用 WAN（mwan3 + RNDIS）=="
           for p in mwan3 luci-app-mwan3 kmod-usb-net-rndis; do
@@ -165,31 +152,6 @@ jobs:
         run: |
           cd libwrt
           make download -j8 || make download -j1 V=s
-
-      - name: 预编译 Rust 工具链（quickfile 需要）
-        run: |
-          cd libwrt
-          # quickfile 是 Rust 写的，OpenWrt 的 rust 要从源码建 rustc（1.96.1），
-          # 非常吃时间与内存：单独用 -j2 建，避免和主编译抢内存被 OOM kill。
-          # 目标形式在不同树里可能是 .../rust/compile 或 .../rust/host/compile，两种都试。
-          ls -d package/feeds/packages/rust || { echo "!! 找不到 package/feeds/packages/rust，feeds 没铺好"; exit 1; }
-          df -h / | tail -n 1
-
-          set +e
-          ok=0
-          for t in package/feeds/packages/rust/compile package/feeds/packages/rust/host/compile; do
-            echo "==================== try: make $t"
-            if make -j2 "$t" V=s > /tmp/rust.log 2>&1; then
-              ok=1; echo "OK: $t"; break
-            fi
-            echo "---- $t 失败，日志尾部 40 行："
-            tail -n 40 /tmp/rust.log
-          done
-          set -e
-          if [ "$ok" != 1 ]; then
-            echo "!! rust 预编译两条路径都失败"
-            exit 1
-          fi
 
       - name: 编译固件
         run: |

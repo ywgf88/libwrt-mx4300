@@ -27,9 +27,9 @@ make -j1 V=s
 - **不装 docker**：存储与散热都不合适
 - **界面用 Vantage 主题**：第三方 `anothaDev/luci-theme-vantage`，不在官方 feed，CI 里单独挂 feed 并钉 commit；
   主题包自带 uci-defaults，全新刷机会自动选中，装完约 0.8MB（含首页仪表盘）
-- **文件管理用 QuickFile**：第三方 `sbwml/luci-app-quickfile`（Rust），克隆到 `package/quickfile` 编进固件；
-  它依赖 `luci-nginx`，所以刷完后 LuCI 由 nginx + uwsgi 提供，uhttpd 首启自动停用。
-  代价：CI 要先建 OpenWrt 的 `rust/host`（约多花 1 小时），固件体积 +10MB 左右
+- **文件管理用官方 `luci-app-filemanager`**：约 100KB，只要 luci-base，web 栈仍是 uhttpd。
+  曾试过 QuickFile（Rust + Vue，带终端和编辑器），但它硬依赖 `luci-nginx`，且 CI 里 Rust 工具链
+  两次都建不起来，已放弃；真需要时等固件跑稳再单独装
 - **代理走 Passwall2 单 sing-box**：passwall2 不在 immortalwrt feed，需单独挂 `Openwrt-Passwall/*` 两条 feed
 
 ## 刷机注意
