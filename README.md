@@ -20,6 +20,44 @@ make -j1 V=s
 首次编译后务必执行 `grep -i nss .config`，确认 NSS 相关符号真的打开了，再 `make menuconfig` 把 NSS 块的内容补回 `config.seed`。
 CI 会把这个 dump 存成 artifact 里的 `nss-symbols.txt`，并写进 job summary，不用本地跑 menuconfig 也能核对。
 
+## 仓库结构
+
+```text
+config.seed                       配置种子（设备 + 插件 + 编译开关）
+.github/workflows/build.yml       CI：拉源 → 钉插件版本 → 打补丁 → 校验配置 → 编译 → 校验产物 → 发布
+patches/1-mx4300-app2data-writable.patch   方案 A 的分区补丁（只删 read-only）
+files/                            覆盖进固件的文件（init.d / uci-defaults / modules.d）
+CHANGELOG.md                      每次改动的原因与结论
+```
+
+CI 的 14 个步骤里，`合并配置并校验` 和 `校验产物` 是两道闸门：前者确认配置真的被 kconfig 认下来（写错名字会被 `defconfig` 静默丢掉），后者确认产物不是空壳、校验和自洽、关键包确实在最终 `config.final` 里。
+
+## 编译加速
+
+三层缓存，缺一层就慢一倍：
+
+| 层 | 做法 | 省掉什么 |
+|---|---|---|
+| `actions/cache` 存 `libwrt/dl` | 缓存源码包 | 每次 20–40 分钟 `make download` |
+| `actions/cache` 存 `~/.ccache` + `CONFIG_DEVEL/CCACHE` | 编译器缓存 | 重复编译同一批目标文件 |
+| **Go 外部引导** | CI 预装官方 Go 到 `/usr/lib/go`，`CONFIG_GOLANG_EXTERNAL_BOOTSTRAP_ROOT` 指过去 | 8–12 分钟 bootstrap Go 自举 |
+
+第三层是最近加的：tailscale 会拉 `golang1.27`，而 OpenWrt 默认先用 `go1.24.13` 源码现编一套 bootstrap Go，再用它编 host Go——这一层纯粹是自举，产物不进固件。把 `CONFIG_GOLANG_BUILD_BOOTSTRAP` 关掉、指向现成 Go，这步就没了。CI 里用官方 tarball + 官方 sha256 校验，版本写在 workflow 的 `GO_VERSION`。
+
+## 发布与产物校验
+
+打 tag 推送即出正式版，产物包含：
+
+| 文件 | 用途 |
+|---|---|
+| `*linksys_mx4300*squashfs-sysupgrade.bin` | 正式刷机镜像 |
+| `*initramfs*` | 救砖用临时系统（若构建产生） |
+| `SHA256SUMS.txt` | 全部产物的校验和，刷机前 `sha256sum -c` 自查 |
+| `BUILD-INFO.txt` | 源 commit、三条插件 feed 的钉版本、`config.final` 的 sha256、Go 版本 |
+| `config.final` / `nss-symbols.txt` | 最终配置与 NSS 符号，用于复查“配了不生效” |
+
+发布后会自动**只保留最近 3 个 Release**（artifact 另算，保留 14 天）。老版本靠 git tag 仍可完整复现，不会丢。
+
 ## 包管理器与常用命令
 
 25.12 的 `config/Config-build.in` 里 `USE_APK` 默认是 `y`，所以固件里是 **apk** 而不是 opkg：
@@ -60,6 +98,20 @@ LuCI 里对应的软件包页面由 `luci-app-package-manager` 提供（已编�
 - **NSS shaper 模块开机手动加载**：`qca-nss-drv-qdisc` / `-igs` 在 nss-packages 里没写 `AUTOLOAD`，
   靠 `files/etc/modules.d/60-nss-qdisc` 显式 modprobe，否则 SQM 的 `nss-zk.qos` 起不来
 - **软件 flow offload 在 uci-defaults 里显式关掉**：NSS/ECM 是硬件加速路径，软件 offload 会让 SQM 失效
+- **不装 irqbalance**：NSS 侧中断本就固定绑核，irqbalance 反而可能把中断都归到 class 0 扰乱调度；
+  CI 里有反向校验，它一旦回到配置里就构建失败
+- **usteer 做 band steering**：MX4300 单机三频最容易出现“手机死守 2.4G 慢段”，usteer 走 hostapd 的
+  ubus 接口把客户端往 5G 推；依赖的 802.11k/v 由 qualcommax 默认的 `wpad-openssl`（full 版）提供
+- **tailscale 做点对点组网**：出门直连家里不用端口映射/DDNS，与已有的 wireguard 服务端可共存；
+  它会拉 Go 工具链，靠上面的“Go 外部引导”把成本压回去
+
+## 参考与致谢
+
+- [LiBwrt/LibWrt](https://github.com/LiBwrt/LibWrt) `25.12-nss` — 基座，融合 qosmio 与 JiaY-shi 的 NSS 支持
+- [yahuisme/mx4200-immortalwrt](https://github.com/yahuisme/mx4200-immortalwrt) — 参考了它的 Go 外部引导做法、
+  产物校验/发布保留策略与刷机文档的组织方式（它走官方 snapshot、无 NSS，形态与我们不同）
+- [Openwrt-Passwall](https://github.com/Openwrt-Passwall) — passwall2 与二进制依赖
+- [anothaDev/luci-theme-vantage](https://github.com/anothaDev/luci-theme-vantage) — 主题
 
 ## 刷机注意
 

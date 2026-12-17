@@ -136,9 +136,18 @@ CONFIG_PACKAGE_luci-proto-wireguard=y
 CONFIG_PACKAGE_kmod-wireguard=y
 CONFIG_PACKAGE_luci-app-acme=y
 # Tailscale：零配置 WireGuard 组网，人在外面直连家里不用做端口映射/DDNS，与已有 wireguard 可共存
-# 代价：需要 golang1.27 host 工具链，CI 首次编译会多花 10 分钟量级（Go 自举），之后有 dl 缓存
+# 它会引入 golang1.27 host 工具链，见下方"Go 外部引导"
 CONFIG_PACKAGE_tailscale=y
 CONFIG_PACKAGE_luci-app-tailscale-community=y
+
+# ---------- 编译加速：Go 外部引导 ----------
+# 默认行为是先用 go1.24.13 的源码包现编一套 bootstrap Go，再用它去编 host Go 1.27，
+# 这一层纯属自举，产出的东西最终不参与固件，白白花掉 8–12 分钟。
+# 直接用 CI 预装的官方 Go（/usr/lib/go）当引导，跳过整个 bootstrap 编译。
+# 两个符号来自 packages feed 的 lang/golang/golang-bootstrap/Config.in，
+# GOLANG_BUILD_BOOTSTRAP 默认是 y，必须显式 unset 才会走外部根目录。
+CONFIG_GOLANG_EXTERNAL_BOOTSTRAP_ROOT="/usr/lib/go"
+# CONFIG_GOLANG_BUILD_BOOTSTRAP is not set
 
 # ---------- 编译加速：ccache ----------
 # CCACHE 在 DEVEL 菜单里，unset 掉 DEVEL 的话打开 CCACHE 会被静默丢弃（CI 里的缓存步骤就白挂）

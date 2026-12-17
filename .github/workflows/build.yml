@@ -47,6 +47,20 @@ jobs:
             libpython3-dev qemu-utils rsync scons squashfs-tools subversion swig texinfo \
             uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
 
+      - name: 准备 Go 外部引导工具链
+        run: |
+          # 只当引导用：编出 host Go 1.27 后它就不再参与构建，所以不需要和固件里的 Go 版本一致，
+          # 但必须 >= Go 1.27 的 bootstrap 底线（1.24.6）。这里用官方 tarball + 官方 sha256。
+          GO_VERSION=1.27.5
+          GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+          curl -fsSL --retry 3 "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o /tmp/go.tar.gz
+          echo "${GO_SHA256}  /tmp/go.tar.gz" | sha256sum -c -
+          sudo rm -rf /usr/lib/go
+          sudo tar -C /usr/lib -xzf /tmp/go.tar.gz
+          rm -f /tmp/go.tar.gz
+          /usr/lib/go/bin/go version
+          echo "/usr/lib/go/bin" >> "$GITHUB_PATH"
+
       - name: 恢复 ccache
         uses: actions/cache@v4
         with:
@@ -220,6 +234,16 @@ jobs:
           grep -qE '^CONFIG_CCACHE=y' .config \
             || { echo "!! ccache 没开（DEVEL 未开时 CCACHE 会被静默丢弃），CI 缓存白挂"; exit 1; }
 
+          echo "== Go 外部引导（跳过 bootstrap 自举）=="
+          # 这两个是 packages feed 的符号，写错名字会被 defconfig 静默丢掉，必须回读确认
+          grep -qE '^CONFIG_GOLANG_EXTERNAL_BOOTSTRAP_ROOT="/usr/lib/go"' .config \
+            || { echo "!! 外部 Go 根目录没生效，会退回从源码编 bootstrap"; exit 1; }
+          grep -qE '^# CONFIG_GOLANG_BUILD_BOOTSTRAP is not set' .config \
+            || { echo "!! GOLANG_BUILD_BOOTSTRAP 还开着，bootstrap 照样会编"; exit 1; }
+          test -x /usr/lib/go/bin/go \
+            || { echo "!! /usr/lib/go 里没有 Go，外部引导会失败"; exit 1; }
+          grep -E '^CONFIG_GOLANG_(EXTERNAL_BOOTSTRAP_ROOT|BUILD_BOOTSTRAP)' .config
+
           echo "== 包管理器 =="
           grep -E '^CONFIG_USE_APK=' .config || echo "（未显式出现，按版本默认）"
 
@@ -254,9 +278,58 @@ jobs:
             \( -name '*linksys_mx4300*squashfs*' -o -name '*linksys_mx4300*initramfs*' -o -name 'sha256sums' \) \
             -exec cp {} out/ \;
           cp build-info/* out/ 2>/dev/null || true
+
+          # 构建记录：把源、插件、配置的可追溯信息钉在产物旁边
+          {
+            echo "repo          : ${{ github.repository }}"
+            echo "ref           : ${{ github.ref_name }}"
+            echo "run           : ${{ github.run_number }} (${{ github.run_id }})"
+            echo "built_at_utc  : $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "base          : $REPO_URL ($REPO_BRANCH)"
+            echo "base_commit   : $(git -C libwrt log -1 --format='%H %ad' --date=iso)"
+            echo "vantage       : $(git -C libwrt/feeds/vantage log -1 --format='%H' 2>/dev/null || echo unknown)"
+            echo "passwall2     : $(git -C libwrt/feeds/passwall2 log -1 --format='%H' 2>/dev/null || echo unknown)"
+            echo "pw_packages   : $(git -C libwrt/feeds/passwall_packages log -1 --format='%H' 2>/dev/null || echo unknown)"
+            echo "config_sha256 : $(sha256sum build-info/config.final 2>/dev/null | cut -d' ' -f1 || echo unknown)"
+            echo "go_bootstrap  : $(/usr/lib/go/bin/go version 2>/dev/null || echo unknown)"
+          } > out/BUILD-INFO.txt
+
           cd out
           ls -lh
-          sha256sum *squashfs* *initramfs* > SHA256SUMS.txt 2>/dev/null || true
+          # 校验和覆盖所有产物（BUILD-INFO 之外），方便刷机前 self-check
+          find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%P\n' \
+            | sort | xargs -r sha256sum > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+          {
+            echo "### 产物校验和"
+            echo '```'
+            cat SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 校验产物
+        run: |
+          cd out
+          # 1) 必须存在正式镜像，且不是空壳
+          SYS=$(ls *linksys_mx4300*squashfs-sysupgrade.bin 2>/dev/null | head -1)
+          [ -n "$SYS" ] || { echo "!! 没有 sysupgrade 镜像，产物收集有问题"; exit 1; }
+          SIZE=$(stat -c%s "$SYS")
+          echo "sysupgrade: $SYS  ${SIZE} bytes"
+          # 只有本体没有插件的镜像约 45MB，低于 20MB 说明打包出错
+          [ "$SIZE" -ge 20000000 ] || { echo "!! 镜像只有 $SIZE 字节，明显不完整"; exit 1; }
+
+          # 2) 校验和能自洽
+          sha256sum -c SHA256SUMS.txt || { echo "!! SHA256SUMS 校验不通过"; exit 1; }
+
+          # 3) 关键配置证据在不在（用来复查"配了不生效"）
+          for f in config.final nss-symbols.txt BUILD-INFO.txt; do
+            [ -s "$f" ] || { echo "!! 缺 $f，构建记录不完整"; exit 1; }
+          done
+          grep -q 'CONFIG_PACKAGE_tailscale=y' config.final \
+            || { echo "!! 最终配置里没有 tailscale"; exit 1; }
+          grep -q 'CONFIG_PACKAGE_usteer=y' config.final \
+            || { echo "!! 最终配置里没有 usteer"; exit 1; }
 
       - name: 上传 artifact
         uses: actions/upload-artifact@v4
@@ -271,3 +344,33 @@ jobs:
         with:
           files: out/*
           generate_release_notes: true
+
+      # artifact 只留 14 天，Release 也别无限堆；保留最近 3 个版本，老版本靠 git tag 仍可复现
+      - name: 清理旧 Release（保留最近 3 个）
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+
+          repo = os.environ['GITHUB_REPOSITORY']
+          token = os.environ['GH_TOKEN']
+
+          def api(url, method='GET'):
+              req = urllib.request.Request(url, method=method, headers={
+                  'Authorization': f'Bearer {token}',
+                  'Accept': 'application/vnd.github+json',
+                  'X-GitHub-Api-Version': '2022-11-28',
+              })
+              with urllib.request.urlopen(req) as r:
+                  body = r.read()
+                  return json.loads(body) if body else None
+
+          releases = api(f'https://api.github.com/repos/{repo}/releases?per_page=100')
+          releases = [r for r in releases if not r.get('draft')]
+          for rel in releases[3:]:
+              api(f"https://api.github.com/repos/{repo}/releases/{rel['id']}", 'DELETE')
+              print('已删除旧 Release:', rel['tag_name'])
+          print('保留:', [r['tag_name'] for r in releases[:3]])
+          PY

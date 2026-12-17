@@ -1,5 +1,18 @@
 # 变更记录
 
+## v1.3.8 — 2026-12-17
+
+### 参考 yahuisme/mx4200-immortalwrt 落地的两项工程改进
+
+- **Go 外部引导**：CI 预装官方 Go 1.27.5（sha256 校验）到 `/usr/lib/go`，
+  `CONFIG_GOLANG_EXTERNAL_BOOTSTRAP_ROOT` 指向它并关掉 `CONFIG_GOLANG_BUILD_BOOTSTRAP`，
+  跳过“先用 go1.24.13 源码编一套 bootstrap Go”的纯自举步骤，省 8–12 分钟。
+  CI 会回读这两个符号——写错名字会被 `defconfig` 静默丢掉。
+- **产物校验 + 发布保留**：新增 `BUILD-INFO.txt`（源 commit、三条插件 feed 钉版本、config sha256、Go 版本）、
+  `SHA256SUMS.txt` 覆盖全部产物；新增“校验产物”步骤（镜像存在且 ≥20MB、校验和自洽、
+  关键包在 `config.final` 里）；Release 发布后只保留最近 3 个。
+- README 补「仓库结构」「编译加速」「发布与产物校验」「参考与致谢」四节。
+
 ## v1.3.7 — 2026-12-17
 
 ### 插件调整
