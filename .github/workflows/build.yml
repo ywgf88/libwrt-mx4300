@@ -2,6 +2,19 @@ name: Build LibWrt MX4300
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: '构建模式：full=全量编译（约 4 小时）；imagebuilder=用现成 ImageBuilder 组装（约 10 分钟）'
+        required: true
+        default: full
+        type: choice
+        options:
+          - full
+          - imagebuilder
+      base_tag:
+        description: 'ImageBuilder 来源 tag（留空＝自动找最近一个带 imagebuilder 的 Release）'
+        required: false
+        default: ''
   push:
     tags:
       - 'v*'
@@ -23,6 +36,8 @@ concurrency:
 
 jobs:
   build:
+    # 手动触发且选了 imagebuilder 时跳过全量，交给下面的 imagebuilder 作业
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.mode != 'imagebuilder'
     runs-on: ubuntu-22.04
     timeout-minutes: 350
     steps:
@@ -498,3 +513,108 @@ jobs:
               print('已删除旧 Release:', rel['tag_name'])
           print('保留:', [r['tag_name'] for r in releases[:3]])
           PY
+
+  # ── 快路径：拿上一次全量产出的 ImageBuilder 组装固件 ──────────────────────
+  # 只做「装包 + 压镜像」，不编译任何东西，正常 6–12 分钟。
+  # 能做：加减软件包、改 files/ 里的 sysctl/uci-defaults、更新纯脚本包。
+  # 不能做：内核、kmod、NSS 驱动、换源码分支 —— 这些只能走上面的全量。
+  # 刻意不发布 Release：Release 清理逻辑只保留最近 3 个，快路径发多了会把正式版本挤掉。
+  imagebuilder:
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'imagebuilder'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: 检出配置仓库
+        uses: actions/checkout@v4
+
+      - name: 安装解包与打包依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            zstd rsync unzip wget file build-essential gawk python3
+          df -h /
+
+      - name: 找并下载 ImageBuilder
+        run: |
+          set -euo pipefail
+          mkdir -p ib
+          TAG='${{ github.event.inputs.base_tag }}'
+          if [ -z "$TAG" ]; then
+            for t in $(gh release list --limit 50 --json tagName --jq '.[].tagName'); do
+              if gh release view "$t" --json assets --jq '.assets[].name' \
+                   | grep -qE 'imagebuilder.*\.tar\.zst$'; then
+                TAG="$t"; break
+              fi
+            done
+          fi
+          [ -n "$TAG" ] || { echo "!! 没有任何 Release 带 imagebuilder，先跑一次全量构建"; exit 1; }
+          echo "ImageBuilder 来源 tag: $TAG"
+          gh release download "$TAG" --pattern '*imagebuilder*.tar.zst' --dir ib --clobber
+          ls -lh ib/
+
+      - name: 解包
+        run: |
+          set -euo pipefail
+          cd ib
+          tar --zstd -xf ./*.tar.zst
+          IBDIR=$(find . -maxdepth 1 -type d -name '*imagebuilder*' | head -1)
+          [ -n "$IBDIR" ] || { echo "!! 解包后没找到 imagebuilder 目录"; ls -la; exit 1; }
+          echo "IBDIR=$(cd "$IBDIR" && pwd)" >> "$GITHUB_ENV"
+          echo "解包到: $IBDIR"
+
+      - name: 从 config.seed 生成包列表
+        run: |
+          set -euo pipefail
+          grep -E '^CONFIG_PACKAGE_[A-Za-z0-9_.+@-]+=y$' config.seed \
+            | sed -e 's/^CONFIG_PACKAGE_//' -e 's/=y$//' \
+            | sort -u | tr '\n' ' ' > build-packages.txt
+          echo "选中包数量: $(wc -w < build-packages.txt)"
+          head -c 300 build-packages.txt; echo
+
+      - name: 组装镜像
+        run: |
+          set -euo pipefail
+          cd "$IBDIR"
+          PROFILE=$(make info 2>/dev/null | grep -i 'mx4300' | head -1 | awk '{print $1}' | tr -d ':')
+          [ -n "$PROFILE" ] || PROFILE=linksys_mx4300
+          echo "PROFILE=$PROFILE"
+          PKGS=$(cat "$GITHUB_WORKSPACE/build-packages.txt")
+          time make image -j"$(nproc)" \
+            PROFILE="$PROFILE" \
+            PACKAGES="$PKGS" \
+            FILES="$GITHUB_WORKSPACE/files" \
+            EXTRA_IMAGE_NAME="ib$(date +%m%d%H%M)" 2>&1 | tail -60
+
+      - name: 收集产物
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          find "$IBDIR/bin/targets" -maxdepth 2 -type f \
+            \( -name '*mx4300*squashfs-sysupgrade.bin' \
+               -o -name '*mx4300*squashfs-factory.bin' \
+               -o -name 'sha256sums' \) -exec cp {} out/ \;
+          cd out && ls -lh
+          SYS=$(ls *mx4300*squashfs-sysupgrade.bin 2>/dev/null | head -1)
+          [ -n "$SYS" ] || { echo "!! 没产出 sysupgrade 镜像"; exit 1; }
+          SIZE=$(stat -c%s "$SYS")
+          echo "sysupgrade: $SYS  $SIZE bytes"
+          [ "$SIZE" -ge 20000000 ] || { echo "!! 镜像只有 $SIZE 字节，明显不完整"; exit 1; }
+          find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%P\n' \
+            | sort | xargs -r sha256sum > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          {
+            echo "### ImageBuilder 快路径产物"
+            echo '```'
+            ls -lh | sed '1d'
+            cat SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 上传 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mx4300-ib-${{ github.run_number }}
+          path: out/
+          retention-days: 14

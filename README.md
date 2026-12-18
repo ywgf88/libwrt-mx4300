@@ -69,7 +69,14 @@ cat /etc/mx4300-firmware/build-info
 
 ## 用 ImageBuilder 快速重打包
 
-只改插件（加个包、删个包）时，不要重跑两小时的全量编译——用 Release 里的 ImageBuilder，十分钟出镜像：
+只改插件（加个包、删个包）时，不要重跑两小时的全量编译——用 Release 里的 ImageBuilder，十分钟出镜像。
+
+**CI 已经内置这条路**：Actions 页面手动触发 `Build LibWrt MX4300`，`mode` 选 `imagebuilder`，
+它会自动挑最近一个带 ImageBuilder 的 Release、下载解包、从 `config.seed` 的
+`CONFIG_PACKAGE_*=y` 还原包列表、带上 `files/` 覆盖重打包，产物走普通 artifact（14 天）。
+`base_tag` 留空即自动选；想指定就填某个 tag。快路径刻意不发 Release，避免把正式版本挤出「只留 3 个」的窗口。
+
+本地手工打包：
 
 ```sh
 tar --zstd -xf libwrt-imagebuilder-qualcommax-ipq807x.Linux-x86_64.tar.zst
