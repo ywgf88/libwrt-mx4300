@@ -1,17 +1,12 @@
-name: Trial MX4300 PPE NSS Wi-Fi
-
+name: Trial MX4300 PPE NSS Wi-Fi with Passwall and Vantage
 on:
   push:
-    branches:
-      - codex/ppenss-mx4300-trial
-
+    branches: [codex/ppenss-mx4300-trial]
 permissions:
   contents: read
-
 concurrency:
   group: mx4300-ppenss-trial
   cancel-in-progress: true
-
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -21,19 +16,15 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
-
       - name: Checkout trial build config
         uses: actions/checkout@v4
         with:
           path: build-config
-
       - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
-            gettext git libncurses-dev libssl-dev python3 python3-setuptools rsync unzip zlib1g-dev \
-            file wget
-
+            gettext git libncurses-dev libssl-dev python3 python3-setuptools rsync unzip zlib1g-dev file wget
       - name: Checkout AgustinLorenzo OpenWrt branch
         uses: actions/checkout@v4
         with:
@@ -41,30 +32,41 @@ jobs:
           ref: main_nss_wifi_julius
           path: openwrt
           fetch-depth: 1
-
-      - name: Configure NSS feed and MX4300
+      - name: Configure feeds and MX4300 packages
         working-directory: openwrt
         run: |
           cp feeds.conf.default feeds.conf
           echo "src-git nss https://github.com/JuliusBairaktaris/nss-packages.git;ppe-nss" >> feeds.conf
+          echo "src-git vantage https://github.com/anothaDev/luci-theme-vantage.git;main" >> feeds.conf
+          echo "src-git passwall2 https://github.com/Openwrt-Passwall/openwrt-passwall2.git;main" >> feeds.conf
+          echo "src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main" >> feeds.conf
           ./scripts/feeds update -a
+          pin_feed() {
+            dir="feeds/$1"; sha="$2"
+            git -C "$dir" fetch --unshallow -q 2>/dev/null || true
+            git -C "$dir" checkout -q "$sha"
+            test "$(git -C "$dir" rev-parse HEAD | cut -c1-${#sha})" = "$sha"
+          }
+          pin_feed vantage 5d1c3fe18518
+          pin_feed passwall2 16297c037ff3
+          pin_feed passwall_packages aa4d4d7cc8b3
           ./scripts/feeds install -a
           cat ../build-config/ppe-nss-mx4300.seed >> .config
           make defconfig
-          grep -E 'CONFIG_TARGET_qualcommax_ipq807x_DEVICE_linksys_mx4300=y|CONFIG_PACKAGE_kmod-nss-wifi-drv=y|CONFIG_ATH11K_NSS_WIFI=y' .config
-
+          grep -E '^CONFIG_TARGET_qualcommax_ipq807x_DEVICE_linksys_mx4300=y|^CONFIG_PACKAGE_kmod-nss-wifi-drv=y|^CONFIG_ATH11K_NSS_WIFI=y|^CONFIG_PACKAGE_luci-app-passwall2=y|^CONFIG_PACKAGE_sing-box=y|^CONFIG_PACKAGE_luci-(theme|app)-vantage=y' .config
+          grep -q '^CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_SingBox=y' .config
+          ! grep -q '^CONFIG_PACKAGE_xray-core=y' .config
       - name: Build firmware
         working-directory: openwrt
         shell: bash
         run: |
           set -o pipefail
           make -j"$(nproc)" 2>&1 | tee build.log
-
       - name: Upload firmware and build log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: mx4300-ppenss-trial-${{ github.run_number }}
+          name: mx4300-ppenss-passwall-vantage-${{ github.run_number }}
           if-no-files-found: warn
           path: |
             openwrt/build.log

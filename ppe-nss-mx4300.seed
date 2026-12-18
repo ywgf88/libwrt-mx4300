@@ -7,3 +7,30 @@ CONFIG_PACKAGE_kmod-nss-wifi-drv=y
 CONFIG_ATH11K_NSS_WIFI=y
 CONFIG_PACKAGE_wpad-openssl=y
 # CONFIG_PACKAGE_wpad-basic-mbedtls is not set
+
+# Passwall2 + sing-box (single core) and Vantage theme for both trial builds
+CONFIG_PACKAGE_luci-app-passwall2=y
+CONFIG_PACKAGE_sing-box=y
+CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_SingBox=y
+# CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_All is not set
+# CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_Xray is not set
+CONFIG_PACKAGE_luci-app-passwall2_Nftables_Transparent_Proxy=y
+# CONFIG_PACKAGE_luci-app-passwall2_Iptables_Transparent_Proxy is not set
+# CONFIG_PACKAGE_xray-core is not set
+# CONFIG_PACKAGE_sing-box-tiny is not set
+CONFIG_PACKAGE_dnsmasq-full=y
+CONFIG_PACKAGE_kmod-nft-tproxy=y
+CONFIG_PACKAGE_kmod-nft-socket=y
+CONFIG_PACKAGE_chinadns-ng=y
+CONFIG_PACKAGE_dns2socks=y
+CONFIG_PACKAGE_ipt2socks=y
+CONFIG_PACKAGE_microsocks=y
+CONFIG_PACKAGE_tcping=y
+CONFIG_PACKAGE_v2ray-geoip=y
+CONFIG_PACKAGE_v2ray-geosite=y
+CONFIG_PACKAGE_luci-theme-vantage=y
+CONFIG_PACKAGE_luci-app-vantage=y
+CONFIG_PACKAGE_rpcd-mod-iwinfo=y
+CONFIG_PACKAGE_rpcd-mod-ucode=y
+CONFIG_PACKAGE_ucode-mod-rtnl=y
+CONFIG_PACKAGE_ucode-mod-nl80211=y
