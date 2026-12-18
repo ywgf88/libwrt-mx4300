@@ -1,5 +1,20 @@
 # 变更记录
 
+## v1.4.2 — 2026-12-18
+
+### 新增
+
+- **NSS 负载页升级为独立包 `luci-app-nss-load`**：从 `files/` 裸铺文件改成标准 LuCI 包，
+  放在本仓库的 `feed/luci-app-nss-load/`，CI 用 `src-link` 挂成本地 feed。
+  好处：有包名和版本号，能单独 `apk add`，别人也能装；`luci.mk` 负责把 `htdocs/` 铺到 /www、
+  `root/` 铺到 /，不用自己写 install 段。
+  页面路径、ACL 名都没变，仍是「状态 → NSS 负载」。
+
+### CI
+
+- 断言改到包路径，并额外校验：包必须被 `defconfig` 认下、`files/` 里不能残留旧副本、
+  `Makefile` 必须 `include $(TOPDIR)/feeds/luci/luci.mk`。
+
 ## v1.4.1 — 2026-12-18
 
 ### 新增

@@ -82,6 +82,11 @@ jobs:
           echo "src-git passwall2 https://github.com/Openwrt-Passwall/openwrt-passwall2.git;main" >> feeds.conf.default
           echo "src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main" >> feeds.conf.default
 
+          # 本仓库自带的 feed：feed/luci-app-nss-load（NSS 负载监控）。
+          # 用 src-link 指向仓库内目录，不依赖第二个 GitHub 仓库；
+          # 以后要拆成独立仓库，把 feed/luci-app-nss-load 推出去再把这一行换成 src-git 即可
+          echo "src-link nssfeed $(cd ../feed && pwd)" >> feeds.conf.default
+
           ./scripts/feeds update -a
 
           # 钉到已验证过的 commit（2026-12-15，主题/仪表盘 1.3.8），上游改动不会悄悄进固件；
@@ -240,24 +245,32 @@ jobs:
             package/kernel/linux/files/sysctl-tcp-bbr.conf \
             || { echo "!! kmod-tcp-bbr 自带的 sysctl 文件里没有 tcp_congestion_control=bbr"; exit 1; }
 
-          echo "== NSS 负载页（files/ 铺进去的 LuCI 页面）=="
-          for f in ../files/etc/init.d/nss-debugfs \
-                   ../files/usr/share/luci/menu.d/luci-app-nss-load.json \
-                   ../files/usr/share/rpcd/acl.d/luci-app-nss-load.json \
-                   ../files/www/luci-static/resources/view/status/nss-load.js; do
+          echo "== NSS 负载页（独立包 feed/luci-app-nss-load）=="
+          PKG=../feed/luci-app-nss-load
+          # 包必须真的被选中；同时确认它已从 files/ 里搬走（两边都在就会打两份）
+          grep -qE '^CONFIG_PACKAGE_luci-app-nss-load=y' .config \
+            || { echo "!! luci-app-nss-load 没被选中，检查 src-link nssfeed 是否挂上"; exit 1; }
+          [ ! -e ../files/usr/share/luci/menu.d/luci-app-nss-load.json ] \
+            || { echo "!! files/ 里还有旧的 NSS 页面文件，会和包重复"; exit 1; }
+          for f in "$PKG/Makefile" \
+                   "$PKG/root/etc/init.d/nss-debugfs" \
+                   "$PKG/root/usr/share/luci/menu.d/luci-app-nss-load.json" \
+                   "$PKG/root/usr/share/rpcd/acl.d/luci-app-nss-load.json" \
+                   "$PKG/htdocs/luci-static/resources/view/status/nss-load.js"; do
             [ -s "$f" ] || { echo "!! 缺少 $f"; exit 1; }
           done
-          # 页面注册到 admin/status/nss-load，view 路径必须对得上
-          grep -q '"path": "status/nss-load"' ../files/usr/share/luci/menu.d/luci-app-nss-load.json \
+          # 包名必须与目录名一致（luci.mk 用目录名当 PKG_NAME），否则装出来的路径不对
+          grep -q 'include $(TOPDIR)/feeds/luci/luci.mk' "$PKG/Makefile" \
+            || { echo "!! 包的 Makefile 没有 include luci.mk，htdocs/root 不会被铺进去"; exit 1; }
+          grep -q '"path": "status/nss-load"' "$PKG/root/usr/share/luci/menu.d/luci-app-nss-load.json" \
             || { echo "!! 菜单里的 view 路径与 js 文件名不一致"; exit 1; }
-          # ACL 里必须授权读 debugfs 统计，否则页面永远读不到数据
-          grep -q 'qca-nss-drv/stats/cpu_load_ubi' ../files/usr/share/rpcd/acl.d/luci-app-nss-load.json \
+          grep -q 'qca-nss-drv/stats/cpu_load_ubi' "$PKG/root/usr/share/rpcd/acl.d/luci-app-nss-load.json" \
             || { echo "!! ACL 没授权 cpu_load_ubi"; exit 1; }
-          python3 -m json.tool ../files/usr/share/luci/menu.d/luci-app-nss-load.json >/dev/null \
+          python3 -m json.tool "$PKG/root/usr/share/luci/menu.d/luci-app-nss-load.json" >/dev/null \
             || { echo "!! menu.d JSON 语法错误"; exit 1; }
-          python3 -m json.tool ../files/usr/share/rpcd/acl.d/luci-app-nss-load.json >/dev/null \
+          python3 -m json.tool "$PKG/root/usr/share/rpcd/acl.d/luci-app-nss-load.json" >/dev/null \
             || { echo "!! acl.d JSON 语法错误"; exit 1; }
-          node --check ../files/www/luci-static/resources/view/status/nss-load.js 2>/dev/null \
+          node --check "$PKG/htdocs/luci-static/resources/view/status/nss-load.js" 2>/dev/null \
             || echo "（node 不可用，跳过 js 语法检查）"
 
           echo "== uci-defaults 只跑一次的标记 =="

@@ -123,6 +123,9 @@ CONFIG_PACKAGE_luci-mod-dashboard=y
 # BCP38 反源地址伪造：WAN 侧丢掉源地址不属于本网段的包，几十 KB
 CONFIG_PACKAGE_bcp38=y
 CONFIG_PACKAGE_luci-app-bcp38=y
+# NSS 负载监控（状态 → NSS 负载）：不再裸铺文件，改为本仓库自带的 feed
+# 包位于 feed/luci-app-nss-load，CI 用 src-link 挂进来；纯脚本包，PKGARCH=all
+CONFIG_PACKAGE_luci-app-nss-load=y
 
 # ---------- 双分区一键切换 ----------
 # 该 app 自带 linksys-mx4300.json，可在 LuCI 里切 boot_part 重启到另一套系统，正好配方案 A 回滚

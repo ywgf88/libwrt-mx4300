@@ -25,7 +25,8 @@ CI 会把这个 dump 存成 artifact 里的 `nss-symbols.txt`，并写进 job su
 ```text
 config.seed                       配置种子（设备 + 插件 + 编译开关）
 .github/workflows/build.yml       CI：拉源 → 钉插件版本 → 打补丁 → 校验配置 → 编译 → 校验产物 → 发布
-patches/1-mx4300-app2data-writable.patch   方案 A 的分区补丁（只删 read-only）
+patches/1-mx4300-app2data-writable.patch   方案 A 的分区补丁（只删 read-only，边界不动）
+feed/luci-app-nss-load/           自建 LuCI 包（NSS 负载监控），CI 用 src-link 挂成本地 feed
 files/                            覆盖进固件的文件（init.d / uci-defaults / modules.d）
 CHANGELOG.md                      每次改动的原因与结论
 ```
