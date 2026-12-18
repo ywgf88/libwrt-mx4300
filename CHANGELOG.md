@@ -1,5 +1,28 @@
 # 变更记录
 
+## v1.4.4 — 2026-12-18
+
+### 修复
+
+- **`luci-app-nss-load` 依赖包名写错，导致构建在 `package/install` 阶段失败**：
+  `LUCI_DEPENDS` 里写的是 `+qca-nss-drv`，但这棵 LibWrt 树里 NSS 驱动包的实名是
+  `kmod-qca-nss-drv`。apk 解析不到该包，直接报
+
+  ```
+  ERROR: unable to select packages:
+    qca-nss-drv (no such package):
+      required by: luci-app-nss-load-1.0.0-r1[qca-nss-drv]
+  ```
+
+  注意它不是在编译某个包时挂的，而是**全部编完之后往 rootfs 装包时**才失败，
+  所以 v1.4.2 / v1.4.3 两轮各跑了 3 小时 40 分却没有任何产物。
+  已改为 `+kmod-qca-nss-drv`，`PKG_RELEASE` 提到 2。
+
+### 说明
+
+- v1.4.3 的 2GB 内存调优本身没问题：sysctl 与 dnsmasq 缓存的校验步骤都通过了，
+  失败点与会话记忆无关
+
 ## v1.4.3 — 2026-12-18
 
 ### 新增
