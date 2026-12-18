@@ -18,6 +18,10 @@
 - **ImageBuilder 快路径的产物校验补齐到与全量一致**：除 sysupgrade 外也检查
   `factory.bin` 是否存在且 ≥20MB，并用 ImageBuilder 自带 `sha256sums` 做
   `sha256sum -c --ignore-missing`，再生成统一 `SHA256SUMS.txt` 并自校一遍。
+- **README 补充两条限制说明**（代码未改）：`bcp38` 一次只生效一个 section、只绑单网卡，
+  mwan3 切到 USB 备用出口后那条链路不过滤；Vantage 与 `luci-mod-dashboard` 都声明
+  `admin/dashboard`，`zz-` 前缀让 Vantage 赢，dashboard 退到「状态」下，两个入口并存。
+
 - **全量构建复制 `build-info` 不再静默失败**：`cp build-info/* out/ || true` 改成
   明确复制 `config.final` 与 `nss-symbols.txt`，缺文件直接失败——否则产物里没有
   可复查的最终配置，也没人知道。

@@ -134,10 +134,18 @@ LuCI 里对应的软件包页面由 `luci-app-package-manager` 提供（已编�
   CI 里有反向校验，它一旦回到配置里就构建失败
 - **usteer 做 band steering**：MX4300 单机三频最容易出现“手机死守 2.4G 慢段”，usteer 走 hostapd 的
   ubus 接口把客户端往 5G 推；依赖的 802.11k/v 由 qualcommax 默认的 `wpad-openssl`（full 版）提供
-- **状态首页用 `luci-mod-dashboard`**：官方新仪表盘（实时流量 / LAN 设备 / 无线客户端），和
-  `luci-app-statistics` 的 RRD 曲线互补，只有几百 KB
+- **保留 `luci-mod-dashboard`**：官方新仪表盘（实时流量 / LAN 设备 / 无线客户端），和
+  `luci-app-statistics` 的 RRD 曲线互补，只有几百 KB。装了 Vantage 后它退到「状态 → Dashboard」，
+  与 Vantage 首页并存（见下方「状态首页两个入口」）
 - **装 `bcp38` 反源地址伪造**：WAN 侧丢掉源地址不属于本网段的包，几十 KB；`90-mx4300-defaults`
   里默认把它的 section 绑到 `wan` 并启用
+  - **限制：只覆盖主 WAN**。`bcp38` 的 `run.sh` 是 `config_foreach` + 结尾 `exit 0`，
+    一次只认一个 section 的一个 `interface`（而且这里填的是 `oifname` 网卡名，不是逻辑接口名）。
+    所以 mwan3 切到手机 USB 共享的备用出口后，那条链路**没有** BCP38 过滤。
+    家用场景影响很小；真要覆盖多出口得自己写 nft 规则或 fork `run.sh`
+- **状态首页两个入口**：`luci-app-vantage` 声明 `admin/dashboard`（`zz-` 前缀加载在最后，所以它赢，
+  指向 `vantage/overview`），同时它也把 `luci-mod-dashboard` 挂到「状态 → Dashboard」；
+  两个入口共存，功能都不缺。嫌菜单重复就把 `CONFIG_PACKAGE_luci-mod-dashboard` 关掉
 - **出厂默认值只跑一次**：`90-mx4300-defaults` 用 `system.@system[0].mx4300_defaults` 打标记，
   避免 sysupgrade 保留配置时把用户手改的 hostname / 时区 / flow_offloading 再改回去
 - **BBR 只对本机发起的 TCP 有用**：只加 `kmod-tcp-bbr`。LibWrt 内核 `config-6.12` 里 BBR 默认关，
