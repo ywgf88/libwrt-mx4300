@@ -1,19 +1,5 @@
 # 变更记录
 
-## 未发布 — 构建加速
-
-### 新增
-
-- **ImageBuilder 快路径**：`workflow_dispatch` 新增 `mode` 输入，选 `imagebuilder`
-  时不再跑全量 `make world`，而是下载最近一个带 ImageBuilder 的 Release 资产，
-  用 `make image PROFILE=linksys_mx4300` 重新装包压镜像，6–12 分钟出固件
-  （全量约 4 小时）。包列表直接从 `config.seed` 的 `CONFIG_PACKAGE_*=y` 生成，
-  `files/` 覆盖照旧生效。
-
-  能做：加减软件包、改 `files/` 里的 sysctl / uci-defaults、更新纯脚本包。
-  不能做：内核、kmod、NSS 驱动、切换源码分支 —— 这些仍然只能走全量。
-  快路径**不发布 Release**（只留 14 天 artifact），否则会把"保留最近 3 个"的正式版本挤掉。
-
 ## v1.4.4 — 2026-12-18
 
 ### 修复
