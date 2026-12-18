@@ -1,5 +1,24 @@
 # 变更记录
 
+## v1.4.3 — 2026-12-18
+
+### 新增
+
+- **2GB 内存调优**（`files/etc/sysctl.d/30-mx4300-tune.conf`）：
+  - 单流缓冲拉到 16MB（`rmem_max`/`wmem_max`/`tcp_rmem`/`tcp_wmem`）。BBR 要跑满高 RTT 链路，
+    窗口必须够大——RTT 200ms 跑 100Mbps 需要 2.5MB 窗口，而默认 `rmem_max` 只有 200KB 左右，
+    不给缓冲 BBR 也提不上去
+  - `tcp_mtu_probing=1`：路径丢 ICMP 分片不可达时自动降 MSS，治 MTU 黑洞
+  - `nf_conntrack_max=262144`（默认 16384 在多设备 + BT 场景容易 table full，最坏约 90MB）
+  - `nf_conntrack_tcp_timeout_established=1800`：已建立连接从 5 天缩到 30 分钟，防僵尸连接占表
+- **dnsmasq 缓存 1 万条**（`90-mx4300-defaults` 里设 `cachesize=10000`，约 10–15MB）
+
+### 说明
+
+- 转发路径走 NSS/ECM 硬件加速，不经过这些缓冲，调大不会拖慢转发，也不多占 NSS 保留内存
+- `nf_conntrack_buckets` 是模块参数，运行时改不了，内核会按 `max/4` 自动给到 65536，所以没写
+- 有意不做：zram/swap（2GB 不紧张，A53 拿 CPU 换内存不划算）、swap 到 U 盘（磨损）
+
 ## v1.4.2 — 2026-12-18
 
 ### 新增

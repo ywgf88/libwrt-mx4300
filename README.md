@@ -138,6 +138,9 @@ LuCI 里对应的软件包页面由 `luci-app-package-manager` 提供（已编�
   不需要再放一份自定义 sysctl。它也没有单独的 `-ipv6` 变体，`tcp_bbr.ko` 对 v4/v6 一体生效。
   实际作用面是 sing-box 连机场服务器那条连接（上传方向）；下载方向由服务器端决定，本地开 BBR 没意义。
   SQM 用的是 `nss-zk.qos` 而非 `fq`，缺少 pacing 队列，BBR 到不了设计上限，但不会更差
+- **2GB 内存往网络缓冲上花**：`30-mx4300-tune.conf` 把单流缓冲拉到 16MB（高 RTT 下 BBR 才跑得满）、
+  `nf_conntrack_max` 提到 262144、已建立连接保活从 5 天缩到 30 分钟；dnsmasq 缓存 1 万条。
+  转发走 NSS 硬件加速，这些缓冲只服务本机发起的连接，不拖慢转发
 - **出厂只跑 IPv4，IPv6 全关**：内核里 `CONFIG_IPV6=y`、`odhcpd-ipv6only` 也编进去了，但
   `90-mx4300-defaults` 会停掉 LAN 的 RA / DHCPv6、关掉 `wan6`、摘掉 `odhcpd` 开机启动。
   原因：Passwall2 的 `ipv6_tproxy` 默认 0，v6 不进 sing-box，双栈站点优先 AAAA 就绕过了代理

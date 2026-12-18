@@ -277,6 +277,17 @@ jobs:
           grep -q 'mx4300_defaults' ../files/etc/uci-defaults/90-mx4300-defaults \
             || { echo "!! 默认值脚本没有幂等标记，每次保留配置升级都会覆盖用户设置"; exit 1; }
 
+          echo "== 内存/网络调优（2GB RAM）=="
+          TUNE=../files/etc/sysctl.d/30-mx4300-tune.conf
+          [ -s "$TUNE" ] || { echo "!! 缺少 $TUNE"; exit 1; }
+          for k in 'net.core.rmem_max = 16777216' 'net.core.wmem_max = 16777216' \
+                   'net.ipv4.tcp_mtu_probing = 1' 'net.netfilter.nf_conntrack_max = 262144'; do
+            grep -qF "$k" "$TUNE" || { echo "!! 调优文件里缺 $k"; exit 1; }
+          done
+          # dnsmasq 缓存必须在首次开机设置里，且和 IPv6 那段一起 commit dhcp
+          grep -q "dnsmasq\[0\].cachesize='10000'" ../files/etc/uci-defaults/90-mx4300-defaults \
+            || { echo "!! uci-defaults 里没有把 dnsmasq cachesize 调到 10000"; exit 1; }
+
           echo "== 出厂 IPv6 关闭（只跑 IPv4）=="
           # v6 不进代理时会绕过 sing-box，所以默认整套关掉；三处缺一处都可能漏 v6
           grep -q "dhcp.lan.ra='disabled'" ../files/etc/uci-defaults/90-mx4300-defaults \

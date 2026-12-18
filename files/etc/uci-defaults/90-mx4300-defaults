@@ -45,6 +45,11 @@ fi
 # 本固件的 odhcpd 是 odhcpd-ipv6only，LAN 不广播就没有活干，直接摘掉开机启动
 /etc/init.d/odhcpd disable 2>/dev/null || true
 
+# dnsmasq 缓存：2GB 内存留 1 万条域名解析结果（约 10–15MB），命中率明显高于默认 150 条
+# 只在本脚本没被标记过时写一次，之后你在 LuCI 里改不会被覆盖
+uci -q set dhcp.@dnsmasq[0].cachesize='10000'
+uci -q commit dhcp
+
 # debugfs 挂载（「NSS 负载」页依赖它）
 /etc/init.d/nss-debugfs enable 2>/dev/null || true
 
