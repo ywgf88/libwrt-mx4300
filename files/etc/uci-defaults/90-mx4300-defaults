@@ -29,8 +29,9 @@ fi
 # 直连绕过 sing-box，表现成"代理明明是通的，有些站却打不开/很慢"。
 # 想恢复双栈：
 #   uci set dhcp.lan.ra='server'; uci set dhcp.lan.dhcpv6='server'
+#   uci set dhcp.odhcpd.enabled='1'
 #   uci delete network.wan6.disabled; /etc/init.d/odhcpd enable
-#   /etc/init.d/network reload; /etc/init.d/dhcpd reload
+#   /etc/init.d/network reload; /etc/init.d/dnsmasq reload; /etc/init.d/odhcpd reload
 if uci -q get dhcp.lan >/dev/null 2>&1; then
 	uci -q set dhcp.lan.ra='disabled'
 	uci -q set dhcp.lan.dhcpv6='disabled'

@@ -1,0 +1,6 @@
+config app2data 'main'
+	# 0 = 不动 app2_data 原厂数据，只在日志里提示（出厂默认）
+	# 1 = 发现该分区没有 UBI 标记时自动 ubiformat 一次（会清空该分区）
+	# 打开方式：uci set app2data.main.autoformat='1' && uci commit app2data
+	#           /etc/init.d/app2data restart
+	option autoformat '0'

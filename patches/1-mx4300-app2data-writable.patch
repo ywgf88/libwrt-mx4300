@@ -11,9 +11,9 @@ app2(约 153 MB)。
 
 app2(0x36d80000) 保持只读不动 —— 那是原厂第二套固件本体，没必要碰。
 
-配合 files/etc/init.d/app2data：首次启动把该分区格式化成 UBI 卷 app2data
-并挂载到 /mnt/app2_data。首次格式化会清空该分区原有内容（原厂数据，OpenWrt
-不用），AUTOFORMAT=0 可关掉这一步。
+配合 files/etc/init.d/app2data：确认原厂数据不要了之后，用 uci 打开
+autoformat（uci set app2data.main.autoformat='1'），才会把该分区格式化成
+UBI 卷 app2data 并挂到 /mnt/app2_data。出厂默认不动原厂数据。
 ---
 --- a/target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8174-mx4300.dts
 +++ b/target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8174-mx4300.dts

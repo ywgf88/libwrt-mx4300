@@ -106,22 +106,28 @@ jobs:
 
           # 钉到已验证过的 commit（2026-12-15，主题/仪表盘 1.3.8），上游改动不会悄悄进固件；
           # 想升版本就改这里的 sha，或删掉这段跟随 main 最新
-          git -C feeds/vantage fetch --unshallow -q || true
-          git -C feeds/vantage checkout -q 5d1c3fe18518 \
-            || echo "!! 钉版本失败，本次使用 feeds/vantage 的 main HEAD"
-          git -C feeds/vantage log -1 --format='vantage @ %h %ad %s' --date=short
+          # 钉不上就必须失败：静默跟随 main 会让"同一 tag 复现出不同固件"，可追溯性直接没了
+          pin_feed() {
+            _dir="feeds/$1"; _sha="$2"; _name="$1"
+            git -C "$_dir" fetch --unshallow -q 2>/dev/null || true
+            if ! git -C "$_dir" checkout -q "$_sha"; then
+              echo "!! $_name 钉版本失败：feeds/$_name 里拿不到 $_sha"
+              echo "   多半是上游 force-push 或删了该提交。查新 sha 后改 build.yml，"
+              echo "   确实要跟随 main 就把这一段注释掉，别让它悄悄跑 main HEAD"
+              exit 1
+            fi
+            _got=$(git -C "$_dir" rev-parse HEAD)
+            case "$_got" in
+              "$_sha"*) echo "$_name @ $_got" ;;
+              *) echo "!! $_name 实际 HEAD=$_got，与期望 $_sha 不符"; exit 1 ;;
+            esac
+          }
 
           # passwall2 / passwall-packages 同样钉版本（2026-12-16 验证过的一组），
           # 上游 main 改依赖或换核心时不会把固件构建带崩；升版就改这两个 sha
-          git -C feeds/passwall2 fetch --unshallow -q || true
-          git -C feeds/passwall2 checkout -q 16297c037ff3 \
-            || echo "!! passwall2 钉版本失败，本次跟随 main HEAD"
-          git -C feeds/passwall2 log -1 --format='passwall2 @ %h %ad %s' --date=short
-
-          git -C feeds/passwall_packages fetch --unshallow -q || true
-          git -C feeds/passwall_packages checkout -q aa4d4d7cc8b3 \
-            || echo "!! passwall-packages 钉版本失败，本次跟随 main HEAD"
-          git -C feeds/passwall_packages log -1 --format='passwall-packages @ %h %ad %s' --date=short
+          pin_feed vantage 5d1c3fe18518
+          pin_feed passwall2 16297c037ff3
+          pin_feed passwall_packages aa4d4d7cc8b3
 
           ./scripts/feeds install -a
 
@@ -385,7 +391,9 @@ jobs:
           find libwrt/bin/targets/qualcommax/ipq807x -maxdepth 1 -type f \
             \( -name '*linksys_mx4300*squashfs*' -o -name '*linksys_mx4300*initramfs*' -o -name 'sha256sums' \) \
             -exec cp {} out/ \;
-          cp build-info/* out/ 2>/dev/null || true
+          # 缺 config.final 就意味着产物旁边没有可复查的配置，别静默放过
+          cp build-info/config.final build-info/nss-symbols.txt out/ \
+            || { echo "!! build-info 复制失败，config.final/nss-symbols.txt 缺失"; exit 1; }
 
           # 构建记录：把源、插件、配置的可追溯信息钉在产物旁边
           {
@@ -594,15 +602,34 @@ jobs:
           find "$IBDIR/bin/targets" -maxdepth 2 -type f \
             \( -name '*mx4300*squashfs-sysupgrade.bin' \
                -o -name '*mx4300*squashfs-factory.bin' \
-               -o -name 'sha256sums' \) -exec cp {} out/ \;
+               -o -name 'sha256sums' -o -name 'sha256sums.txt' \) \
+            -exec cp {} out/ \;
           cd out && ls -lh
-          SYS=$(ls *mx4300*squashfs-sysupgrade.bin 2>/dev/null | head -1)
+
+          # 1) sysupgrade 必须在，且不是空壳（只有本体没插件的约 45MB）
+          SYS=$(ls -- *mx4300*squashfs-sysupgrade.bin 2>/dev/null | head -1 || true)
           [ -n "$SYS" ] || { echo "!! 没产出 sysupgrade 镜像"; exit 1; }
           SIZE=$(stat -c%s "$SYS")
           echo "sysupgrade: $SYS  $SIZE bytes"
           [ "$SIZE" -ge 20000000 ] || { echo "!! 镜像只有 $SIZE 字节，明显不完整"; exit 1; }
+
+          # 2) factory.bin 也要有（原厂后台直刷用，容易被通配改动带丢）
+          FAC=$(ls -- *mx4300*squashfs-factory.bin 2>/dev/null | head -1 || true)
+          [ -n "$FAC" ] || { echo "!! 缺 factory.bin，原厂后台无法直刷"; exit 1; }
+          FSIZE=$(stat -c%s "$FAC")
+          echo "factory   : $FAC  $FSIZE bytes"
+          [ "$FSIZE" -ge 20000000 ] || { echo "!! factory.bin 只有 $FSIZE 字节"; exit 1; }
+
+          # 3) 先用 ImageBuilder 自己生成的校验和验一遍，再生成统一的一份
+          SUM=$(ls -- sha256sums sha256sums.txt 2>/dev/null | head -1 || true)
+          [ -n "$SUM" ] || { echo "!! ImageBuilder 没产出 sha256sums，无法校验"; exit 1; }
+          echo "用 $SUM 校验："
+          sha256sum -c "$SUM" --ignore-missing || { echo "!! sha256sum 校验不通过"; exit 1; }
+          rm -f "$SUM"
+
           find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%P\n' \
             | sort | xargs -r sha256sum > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt || { echo "!! 自生成校验和不自洽"; exit 1; }
           cat SHA256SUMS.txt
           {
             echo "### ImageBuilder 快路径产物"

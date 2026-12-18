@@ -2,6 +2,26 @@
 
 ## 未发布 — 构建加速
 
+### 修复
+
+- **第三方 feed 钉版本失败不再静默跟随 main**：`git checkout <sha>` 失败原来只打一行
+  `!! ...` 就继续跑，出来的是 main HEAD 的包，同一个 tag 能复现出不同固件。
+  现在改为硬失败并校验 `rev-parse HEAD` 是否等于钉的 sha，上游 force-push 后立刻可见。
+- **`app2_data` 出厂默认不再自动格式化**：原来脚本里写死 `AUTOFORMAT=1`，首次开机
+  静默 `ubiformat` 抹掉原厂分区。改为 UCI 开关 `app2data.main.autoformat`（新增
+  `files/etc/config/app2data`），默认 `0` 只打日志；确认数据不要了再
+  `uci set app2data.main.autoformat='1'` 显式打开。`ubimkvol` 建卷失败也会记日志，
+  不再静默 `|| true`。
+- **恢复 IPv6 的说明写错服务名**：注释里的 `/etc/init.d/dhcpd reload` 改成
+  `odhcpd`（本固件的 odhcpd 是 `odhcpd-ipv6only`，dnsmasq 单独 reload），并补上
+  `uci set dhcp.odhcpd.enabled='1'`——原来只说启用 odhcpd 服务，漏了这条开关。
+- **ImageBuilder 快路径的产物校验补齐到与全量一致**：除 sysupgrade 外也检查
+  `factory.bin` 是否存在且 ≥20MB，并用 ImageBuilder 自带 `sha256sums` 做
+  `sha256sum -c --ignore-missing`，再生成统一 `SHA256SUMS.txt` 并自校一遍。
+- **全量构建复制 `build-info` 不再静默失败**：`cp build-info/* out/ || true` 改成
+  明确复制 `config.final` 与 `nss-symbols.txt`，缺文件直接失败——否则产物里没有
+  可复查的最终配置，也没人知道。
+
 ### 新增
 
 - **ImageBuilder 快路径**：`workflow_dispatch` 新增 `mode` 输入，选 `imagebuilder`

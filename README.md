@@ -221,13 +221,19 @@ MX4300 的 1GB NAND 里，除了两套 `kernel + rootfs`（各 175MB + 167MB）�
 
 - `patches/1-mx4300-app2data-writable.patch` — 删掉 `ipq8174-mx4300.dts` 里 `app2_data` 节点的 `read-only;`
 - `files/etc/init.d/app2data` — 首次启动 `ubiformat` 该分区、建 UBI 卷 `app2data`、挂到 `/mnt/app2_data`
+- `files/etc/config/app2data` — 自动格式化开关 `autoformat`，**出厂默认 0（不动原厂数据）**
 - `config.seed` — 加了 `CONFIG_PACKAGE_ubi-utils=y`（内核侧 `MTD_UBI` / `UBIFS_FS` 在 qualcommax 目标里本来就是 `y`）
 
 ### 行为说明
 
-- 首次开机：检测分区首 4 字节，不是 `UBI#` 就 `ubiformat` 一次（会清掉该分区原有内容，OpenWrt 不用这份数据），然后 `ubiattach` → `ubimkvol -m` → 挂载
+- 首次开机：检测分区首 4 字节，不是 `UBI#` 时**默认什么都不做**，只在 `logread` 里留一条提示
+- 确认那份原厂数据不要了，再显式开格式化（以前是写死 `AUTOFORMAT=1`，开机静默清分区，太危险）：
+  ```sh
+  uci set app2data.main.autoformat='1' && uci commit app2data
+  /etc/init.d/app2data restart
+  ```
+  之后才会 `ubiformat` → `ubiattach` → `ubimkvol -m` → 挂载
 - 之后每次开机：直接 attach + mount，不再格式化
-- 想先保留原厂数据就先改 `AUTOFORMAT=0`，开机只打日志，自己手动处理
 - 用满约 350 MB；如果以后要 ext4 语义（Docker 之类），`CONFIG_MTD_UBI_BLOCK=y` 已开，挂 `/dev/ubiblockX_Y` 即可
 
 ### 回滚

@@ -13,9 +13,13 @@ PART_LABEL=app2_data
 VOL_NAME=app2data
 MOUNT_POINT=/mnt/app2_data
 
-# 1 = 首次启动发现分区里没有 UBI 标记时自动格式化一次（会清掉该分区原有内容）
-# 0 = 只打印日志、不格式化，适合想先自己备份原厂数据的情况
-AUTOFORMAT=1
+# 是否允许在 app2_data 里没有 UBI 标记时自动格式化（会抹掉该分区原有内容）。
+# 默认 0：出厂只打日志、不动数据；确认这份原厂数据不要了再显式打开：
+#   uci set app2data.main.autoformat='1' && uci commit app2data
+#   /etc/init.d/app2data restart
+# 旧版本是脚本里写死 AUTOFORMAT=1（首次开机静默 ubiformat），改成 UCI 开关后
+# 刷了固件也不会在你不知情的情况下清分区。
+AUTOFORMAT=$(uci -q get app2data.main.autoformat || echo 0)
 
 mtd_index() {
 	local d
@@ -59,17 +63,25 @@ start() {
 		magic=$(dd if="/dev/mtd$idx" bs=4 count=1 2>/dev/null)
 		if [ "$magic" != "UBI#" ]; then
 			if [ "$AUTOFORMAT" != "1" ]; then
-				logger -t app2data "$PART_LABEL 尚未格式化（AUTOFORMAT=0），跳过"
+				logger -t app2data "$PART_LABEL 无 UBI 标记，未格式化；确认原厂数据不要了再执行"
+				logger -t app2data "  uci set app2data.main.autoformat='1' && uci commit app2data && /etc/init.d/app2data restart"
 				return 0
 			fi
-			logger -t app2data "首次初始化：ubiformat /dev/mtd$idx"
+			logger -t app2data "autoformat=1，格式化 /dev/mtd$idx（该分区原有内容会被清除）"
 			ubiformat "/dev/mtd$idx" -y >/dev/null 2>&1 || { logger -t app2data "ubiformat 失败"; return 0; }
 		fi
 		ubiattach -m "$idx" >/dev/null 2>&1 || { logger -t app2data "ubiattach 失败"; return 0; }
 		ubidev=$(ubi_dev_for_mtd "$idx") || { logger -t app2data "attach 后未找到 ubi 设备"; return 0; }
 	fi
 
-	vol_exists "$ubidev" || ubimkvol "/dev/$ubidev" -N "$VOL_NAME" -m >/dev/null 2>&1
+	if ! vol_exists "$ubidev"; then
+		if ! ubimkvol "/dev/$ubidev" -N "$VOL_NAME" -m >/dev/null 2>&1; then
+			logger -t app2data "ubimkvol 建卷 $VOL_NAME 失败（$ubidev 可能已满或已有同名卷）"
+			return 0
+		fi
+		vol_exists "$ubidev" || { logger -t app2data "建卷后仍找不到 $VOL_NAME"; return 0; }
+		logger -t app2data "已建卷 $VOL_NAME"
+	fi
 
 	mkdir -p "$MOUNT_POINT"
 	is_mounted && return 0
