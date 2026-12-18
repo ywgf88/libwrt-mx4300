@@ -26,6 +26,22 @@
   明确复制 `config.final` 与 `nss-symbols.txt`，缺文件直接失败——否则产物里没有
   可复查的最终配置，也没人知道。
 
+- **快路径包列表过滤掉非包名条目（实测首跑必挂）**：`config.seed` 里
+  `luci-app-passwall2_Basic_Core_SingBox`、`luci-app-passwall2_Nftables_Transparent_Proxy`
+  是包内 Kconfig 子选项，`mtr` 是被 defconfig 展开掉的虚拟名，直接丢给 ImageBuilder
+  会报 `Unknown package`。现在按 ImageBuilder 自带的 `packages/*.apk` 文件名逐个核对，
+  只留真包（v1.4.4 的 IB 上 74 项 → 70 项），跳过的条目写进 step summary；真需要的
+  会由 apk 依赖自动装上。
+
+- **快路径产物收集的目录深度写错（实测首跑必挂）**：镜像在
+  `bin/targets/<目标>/<子目标>/`，从 `bin/targets` 数已经是第 3 层，原来的
+  `-maxdepth 2` 一个文件都找不到，会直接报「没产出 sysupgrade 镜像」。改成只按文件名匹配。
+
+- **快路径加了「包真的装进去了吗」校验**：体积够大也可能是空壳，现在把
+  `*.manifest` 一起收进产物，并核对 `luci-app-passwall2`、`sing-box`、`chinadns-ng`、
+  `dnsmasq-full`、`luci-app-nss-load`、`luci-app-mwan3`、`luci-app-vantage`、
+  `luci-theme-vantage`、`kmod-qca-nss-drv` 是否都在镜像清单里，缺任何一个直接失败。
+
 ### 新增
 
 - **ImageBuilder 快路径**：`workflow_dispatch` 新增 `mode` 输入，选 `imagebuilder`

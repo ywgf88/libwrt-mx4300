@@ -373,7 +373,7 @@ jobs:
             echo '```'
             head -40 ../build-info/nss-symbols.txt
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
       - name: 下载源码包
         run: |
@@ -422,7 +422,7 @@ jobs:
             echo '```'
             cat SHA256SUMS.txt
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
       - name: 校验产物
         run: |
@@ -474,7 +474,7 @@ jobs:
             ls -lh out-ib/ | sed '1d'
             echo '```'
             echo "改包不必重编：解包后 \`make image PROFILE=linksys_mx4300 PACKAGES=\"...\"\`"
-          } >> "$GITHUB_STEP_SUMMARY"
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
       - name: 上传 artifact
         uses: actions/upload-artifact@v4
@@ -575,11 +575,52 @@ jobs:
       - name: 从 config.seed 生成包列表
         run: |
           set -euo pipefail
+          # config.seed 里混着两类“看着像包、其实不是包”的条目，直接丢给 ImageBuilder
+          # 会报 Unknown package：
+          #   1) 包内 Kconfig 子选项，如 luci-app-passwall2_Basic_Core_SingBox
+          #   2) 被 defconfig 展开成具体实现的虚拟名，如 mtr
+          # 所以按 ImageBuilder 自带的 packages/*.apk 文件名过一遍，只留真包。
           grep -E '^CONFIG_PACKAGE_[A-Za-z0-9_.+@-]+=y$' config.seed \
             | sed -e 's/^CONFIG_PACKAGE_//' -e 's/=y$//' \
-            | sort -u | tr '\n' ' ' > build-packages.txt
-          echo "选中包数量: $(wc -w < build-packages.txt)"
-          head -c 300 build-packages.txt; echo
+            | sort -u > seed-packages.txt
+          echo "config.seed 选中 $(wc -l < seed-packages.txt) 项，按 ImageBuilder 包库过滤"
+
+          : > build-packages.txt
+          : > skipped-packages.txt
+          while IFS= read -r p; do
+            ok=0
+            for f in "$IBDIR"/packages/"$p"-*.apk; do
+              [ -e "$f" ] || continue
+              rest=${f##*/}
+              rest=${rest#"$p"-}
+              case "$rest" in [0-9]*) ok=1; break;; esac
+            done
+            if [ "$ok" -eq 1 ]; then
+              echo "$p" >> build-packages.txt
+            else
+              echo "$p" >> skipped-packages.txt
+            fi
+          done < seed-packages.txt
+
+          if [ -s skipped-packages.txt ]; then
+            echo "跳过 $(wc -l < skipped-packages.txt) 项非独立包（真需要时会作为依赖自动装上）："
+            sed 's/^/  - /' skipped-packages.txt
+          fi
+          [ -s build-packages.txt ] || { echo "!! 过滤后一个包都不剩"; exit 1; }
+
+          paste -sd' ' build-packages.txt > build-packages.one && mv build-packages.one build-packages.txt
+          echo "最终安装包数量: $(wc -w < build-packages.txt)"
+          head -c 400 build-packages.txt; echo
+
+          {
+            echo '### 快路径包列表'
+            echo "- config.seed 条目：$(wc -l < seed-packages.txt)"
+            echo "- 实际安装：$(wc -w < build-packages.txt)"
+            echo "- 跳过的非包名条目："
+            echo '```'
+            cat skipped-packages.txt
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
       - name: 组装镜像
         run: |
@@ -599,9 +640,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          find "$IBDIR/bin/targets" -maxdepth 2 -type f \
+          # 镜像落在 bin/targets/<目标>/<子目标>/ 里（从 bin/targets 数第 3 层），
+          # 原来的 -maxdepth 2 根本到不了，必然扑空，所以按文件名全量找。
+          find "$IBDIR/bin/targets" -type f \
             \( -name '*mx4300*squashfs-sysupgrade.bin' \
                -o -name '*mx4300*squashfs-factory.bin' \
+               -o -name '*mx4300.manifest' \
                -o -name 'sha256sums' -o -name 'sha256sums.txt' \) \
             -exec cp {} out/ \;
           cd out && ls -lh
@@ -627,6 +671,27 @@ jobs:
           sha256sum -c "$SUM" --ignore-missing || { echo "!! sha256sum 校验不通过"; exit 1; }
           rm -f "$SUM"
 
+          # 4) 体积够大也可能少包，用镜像自带的 manifest 核对关键包真的装进去了
+          MAN=$(ls -- *mx4300.manifest 2>/dev/null | head -1 || true)
+          [ -n "$MAN" ] || { echo "!! 没有 manifest，无法核对包是否真的装进镜像"; exit 1; }
+          echo "manifest: $MAN（$(wc -l < "$MAN") 行）"
+          MISSING=""
+          for p in luci-app-passwall2 sing-box chinadns-ng dnsmasq-full \
+                   luci-app-nss-load luci-app-mwan3 luci-app-vantage luci-theme-vantage \
+                   kmod-qca-nss-drv; do
+            if grep -qiE "(^|[ /])${p}([ -]|$)" "$MAN"; then
+              echo "  OK   $p"
+            else
+              echo "  MISS $p"
+              MISSING="$MISSING $p"
+            fi
+          done
+          if [ -n "$MISSING" ]; then
+            echo "!! 镜像里缺关键包:$MISSING"
+            echo "manifest 前 5 行："; head -5 "$MAN"
+            exit 1
+          fi
+
           find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%P\n' \
             | sort | xargs -r sha256sum > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt || { echo "!! 自生成校验和不自洽"; exit 1; }
@@ -637,7 +702,7 @@ jobs:
             ls -lh | sed '1d'
             cat SHA256SUMS.txt
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
       - name: 上传 artifact
         uses: actions/upload-artifact@v4
