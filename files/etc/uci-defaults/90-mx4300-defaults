@@ -9,6 +9,17 @@
 
 # 时区与主机名
 uci -q set system.@system[0].hostname='MX4300'
+
+# 默认 LAN IP 改为 192.168.8.1（避开和上游 192.168.1.x 网段冲突，
+# 也避开常见光猫的 192.168.1.1）；只在本脚本首次执行时改一次
+if uci -q get network.lan >/dev/null 2>&1; then
+	uci -q set network.lan.ipaddr='192.168.8.1'
+	uci -q set dhcp.lan.start='100'
+	uci -q set dhcp.lan.limit='150'
+	uci -q set dhcp.lan.leasetime='12h'
+	uci -q commit network
+	uci -q commit dhcp
+fi
 uci -q set system.@system[0].timezone='CST-8'
 uci -q set system.@system[0].zonename='Asia/Shanghai'
 
