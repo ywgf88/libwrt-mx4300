@@ -475,12 +475,15 @@ jobs:
           # 只有本体没有插件的镜像约 45MB，低于 20MB 说明打包出错
           [ "$SIZE" -ge 20000000 ] || { echo "!! 镜像只有 $SIZE 字节，明显不完整"; exit 1; }
 
-          # 2) 原厂后台直刷用的 factory.bin 也要有（它靠 *squashfs* 通配进来的，容易被改动带丢）
-          FAC=$(ls *linksys_${DEVICE_PROFILE}*squashfs-factory.bin 2>/dev/null | head -1)
-          [ -n "$FAC" ] || { echo "!! 缺 factory.bin，原厂后台无法直刷"; exit 1; }
+          # 2) 原厂后台直刷用的 factory 镜像也要有（它靠 *squashfs* 通配进来的，容易被改动带丢）
+          #    mx4300 是双固件布局，产出 squashfs-factory.bin；
+          #    homewrk 是 475MB 单 UBI 卷布局，产出的是 squashfs-factory.ubi，两者都算数
+          FAC=$(ls *linksys_${DEVICE_PROFILE}*squashfs-factory.bin \
+                   *linksys_${DEVICE_PROFILE}*squashfs-factory.ubi 2>/dev/null | head -1)
+          [ -n "$FAC" ] || { echo "!! 缺 factory 镜像（factory.bin / factory.ubi），原厂后台无法直刷"; exit 1; }
           FSIZE=$(stat -c%s "$FAC")
           echo "factory   : $FAC  ${FSIZE} bytes"
-          [ "$FSIZE" -ge 20000000 ] || { echo "!! factory.bin 只有 $FSIZE 字节"; exit 1; }
+          [ "$FSIZE" -ge 20000000 ] || { echo "!! factory 镜像只有 $FSIZE 字节"; exit 1; }
 
           # 3) 校验和能自洽
           sha256sum -c SHA256SUMS.txt || { echo "!! SHA256SUMS 校验不通过"; exit 1; }
@@ -700,6 +703,7 @@ jobs:
           find "$IBDIR/bin/targets" -type f \
             \( -name "*${DEVICE_PROFILE}*squashfs-sysupgrade.bin" \
                -o -name "*${DEVICE_PROFILE}*squashfs-factory.bin" \
+               -o -name "*${DEVICE_PROFILE}*squashfs-factory.ubi" \
                -o -name "*${DEVICE_PROFILE}.manifest" \
                -o -name 'sha256sums' -o -name 'sha256sums.txt' \) \
             -exec cp {} out/ \;
@@ -712,12 +716,14 @@ jobs:
           echo "sysupgrade: $SYS  $SIZE bytes"
           [ "$SIZE" -ge 20000000 ] || { echo "!! 镜像只有 $SIZE 字节，明显不完整"; exit 1; }
 
-          # 2) factory.bin 也要有（原厂后台直刷用，容易被通配改动带丢）
-          FAC=$(ls -- *"${DEVICE_PROFILE}"*squashfs-factory.bin 2>/dev/null | head -1 || true)
-          [ -n "$FAC" ] || { echo "!! 缺 factory.bin，原厂后台无法直刷"; exit 1; }
+          # 2) factory 镜像也要有（原厂后台直刷用，容易被通配改动带丢）
+          #    mx4300 -> factory.bin，homewrk -> factory.ubi，两者都认
+          FAC=$(ls -- *"${DEVICE_PROFILE}"*squashfs-factory.bin \
+                    *"${DEVICE_PROFILE}"*squashfs-factory.ubi 2>/dev/null | head -1 || true)
+          [ -n "$FAC" ] || { echo "!! 缺 factory 镜像（factory.bin / factory.ubi），原厂后台无法直刷"; exit 1; }
           FSIZE=$(stat -c%s "$FAC")
           echo "factory   : $FAC  $FSIZE bytes"
-          [ "$FSIZE" -ge 20000000 ] || { echo "!! factory.bin 只有 $FSIZE 字节"; exit 1; }
+          [ "$FSIZE" -ge 20000000 ] || { echo "!! factory 镜像只有 $FSIZE 字节"; exit 1; }
 
           # 3) 先用 ImageBuilder 自己生成的校验和验一遍，再生成统一的一份
           SUM=$(ls -- sha256sums sha256sums.txt 2>/dev/null | head -1 || true)

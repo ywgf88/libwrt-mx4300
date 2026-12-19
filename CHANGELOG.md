@@ -8,6 +8,10 @@
   4. 出厂默认 LAN IP 改为 192.168.8.1（v1.4.5 已含）
 - 背景：卖家预刷的 Kwrt 25.12-SNAPSHOT 实测同为 LiBwrt 25.12-nss 基座（见 diy.sh），
   devinfo 确认本机为 MX4300（US），两种 profile 均可启动
+- **修复 homewrk profile 构建在「校验产物」失败**：homewrk 是 475MB 单 UBI 卷布局，
+  产物是 `squashfs-factory.ubi` 而不是 `squashfs-factory.bin`，校验脚本只认 `.bin`，
+  于是把一次完整成功的构建判成失败。全量与 ImageBuilder 快路径都改成
+  `factory.bin / factory.ubi` 任取其一（≥20MB）即通过，收集产物也一并收 `.ubi`。
 
 # 变更记录
 
