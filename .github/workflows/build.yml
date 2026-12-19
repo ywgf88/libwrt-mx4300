@@ -15,6 +15,14 @@ on:
         description: 'ImageBuilder 来源 tag（留空＝自动找最近一个带 imagebuilder 的 Release）'
         required: false
         default: ''
+      profile:
+        description: '设备 profile：mx4300=官方 MX4300 profile（app2_data 扩容）；homewrk=HomeWRK profile（475MB rootfs，带 Docker）'
+        required: true
+        default: mx4300
+        type: choice
+        options:
+          - mx4300
+          - homewrk
   push:
     tags:
       - 'v*'
@@ -43,6 +51,21 @@ jobs:
     steps:
       - name: 检出配置仓库
         uses: actions/checkout@v4
+
+      # 构建设备参数：tag 触发固定 mx4300；手动触发可选 homewrk（大 rootfs + Docker）
+      - name: 确定构建 profile
+        run: |
+          PROF='${{ github.event.inputs.profile }}'
+          [ -z "$PROF" ] && PROF=mx4300
+          echo "DEVICE_PROFILE=$PROF" >> "$GITHUB_ENV"
+          if [ "$PROF" = "homewrk" ]; then
+            echo "SEED_FILE=config.seed.homewrk" >> "$GITHUB_ENV"
+            echo "APPLY_APP2DATA=0" >> "$GITHUB_ENV"
+          else
+            echo "SEED_FILE=config.seed" >> "$GITHUB_ENV"
+            echo "APPLY_APP2DATA=1" >> "$GITHUB_ENV"
+          fi
+          echo "构建 profile: linksys_$PROF（种子: 见上，app2_data 补丁: $([ "$PROF" = homewrk ] && echo 跳过 || echo 应用)）"
 
       - name: 释放磁盘空间
         run: |
@@ -131,6 +154,18 @@ jobs:
 
           ./scripts/feeds install -a
 
+          # ECM RAWIP 开关删除（参考 Kwrt diy.sh 的做法）：
+          # 该选项在本树上启用后会让 ECM 尝试接管 rawip 接口，和 pppoe/dhcp 常规
+          # 拨号路径冲突，社区实践是直接删掉这个开关更稳
+          ECM_MK=feeds/nss_packages/qca-nss-ecm/Makefile
+          if [ -f "$ECM_MK" ]; then
+            sed -i '/ECM_INTERFACE_RAWIP_ENABLE/d' "$ECM_MK"
+            echo "已移除 ECM_INTERFACE_RAWIP_ENABLE"
+          else
+            echo "!! 未找到 $ECM_MK，nss_packages feed 结构变了，请检查"
+            exit 1
+          fi
+
       # 源码包缓存：放在 clone 之后（否则 libwrt 目录已存在会让 git clone 失败）；
       # 下载失败的包下次会重试，命中后省掉 20–40 分钟的 download 阶段
       - name: 恢复源码包缓存
@@ -144,15 +179,19 @@ jobs:
       - name: 应用分区补丁 + 覆盖文件
         run: |
           cd libwrt
-          patch -p1 --batch --forward < ../patches/1-mx4300-app2data-writable.patch \
-            || echo "补丁未应用（可能已被上游合并），由下方校验判定"
+          if [ "$APPLY_APP2DATA" = "1" ]; then
+            patch -p1 --batch --forward < ../patches/1-mx4300-app2data-writable.patch \
+              || echo "补丁未应用（可能已被上游合并），由下方校验判定"
 
-          DTS=target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8174-mx4300.dts
-          echo "== app2_data 分区定义 =="
-          grep -A3 'label = "app2_data"' $DTS || { echo "!! 找不到 app2_data 节点，DTS 结构变了"; exit 1; }
-          if grep -A3 'label = "app2_data"' $DTS | grep -q 'read-only'; then
-            echo "!! app2_data 仍是只读，353MB 数据卷不可用"
-            exit 1
+            DTS=target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8174-mx4300.dts
+            echo "== app2_data 分区定义 =="
+            grep -A3 'label = "app2_data"' $DTS || { echo "!! 找不到 app2_data 节点，DTS 结构变了"; exit 1; }
+            if grep -A3 'label = "app2_data"' $DTS | grep -q 'read-only'; then
+              echo "!! app2_data 仍是只读，353MB 数据卷不可用"
+              exit 1
+            fi
+          else
+            echo "== homewrk profile：跳过 app2_data 补丁（475MB rootfs 不需要扩容）=="
           fi
 
           mkdir -p files
@@ -168,12 +207,13 @@ jobs:
       - name: 合并配置并校验
         run: |
           cd libwrt
-          cp ../$CONFIG_FILE .config
-          cat ../$CONFIG_FILE >> .config
+          cp ../$SEED_FILE .config
+          cat ../$SEED_FILE >> .config
           make defconfig
 
           echo "== 设备定义 =="
-          grep -E 'CONFIG_TARGET_qualcommax_ipq807x_DEVICE_linksys_mx4300=y' .config
+          grep -E "CONFIG_TARGET_qualcommax_ipq807x_DEVICE_linksys_${DEVICE_PROFILE}=y" .config \
+            || { echo "!! linksys_${DEVICE_PROFILE} 设备没被选中"; exit 1; }
 
           echo "== 代理核心 =="
           grep -E '^CONFIG_PACKAGE_(sing-box|xray-core)=' .config || echo "sing-box 未显式开启，请检查"
@@ -353,7 +393,7 @@ jobs:
           # （release 里的 BUILD-INFO.txt 只有下载的人看得到，刷到设备上就查不到这台是哪版了）
           mkdir -p files/etc/mx4300-firmware
           {
-            echo "device        : linksys_mx4300"
+            echo "device        : linksys_${DEVICE_PROFILE}"
             echo "tag           : ${{ github.ref_name }}"
             echo "run           : ${{ github.run_number }} (${{ github.run_id }})"
             echo "built_at_utc  : $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -389,7 +429,7 @@ jobs:
         run: |
           mkdir -p out
           find libwrt/bin/targets/qualcommax/ipq807x -maxdepth 1 -type f \
-            \( -name '*linksys_mx4300*squashfs*' -o -name '*linksys_mx4300*initramfs*' -o -name 'sha256sums' \) \
+            \( -name "*linksys_${DEVICE_PROFILE}*squashfs*" -o -name "*linksys_${DEVICE_PROFILE}*initramfs*" -o -name 'sha256sums' \) \
             -exec cp {} out/ \;
           # 缺 config.final 就意味着产物旁边没有可复查的配置，别静默放过
           cp build-info/config.final build-info/nss-symbols.txt out/ \
@@ -428,7 +468,7 @@ jobs:
         run: |
           cd out
           # 1) 必须存在正式镜像，且不是空壳
-          SYS=$(ls *linksys_mx4300*squashfs-sysupgrade.bin 2>/dev/null | head -1)
+          SYS=$(ls *linksys_${DEVICE_PROFILE}*squashfs-sysupgrade.bin 2>/dev/null | head -1)
           [ -n "$SYS" ] || { echo "!! 没有 sysupgrade 镜像，产物收集有问题"; exit 1; }
           SIZE=$(stat -c%s "$SYS")
           echo "sysupgrade: $SYS  ${SIZE} bytes"
@@ -436,7 +476,7 @@ jobs:
           [ "$SIZE" -ge 20000000 ] || { echo "!! 镜像只有 $SIZE 字节，明显不完整"; exit 1; }
 
           # 2) 原厂后台直刷用的 factory.bin 也要有（它靠 *squashfs* 通配进来的，容易被改动带丢）
-          FAC=$(ls *linksys_mx4300*squashfs-factory.bin 2>/dev/null | head -1)
+          FAC=$(ls *linksys_${DEVICE_PROFILE}*squashfs-factory.bin 2>/dev/null | head -1)
           [ -n "$FAC" ] || { echo "!! 缺 factory.bin，原厂后台无法直刷"; exit 1; }
           FSIZE=$(stat -c%s "$FAC")
           echo "factory   : $FAC  ${FSIZE} bytes"
@@ -473,7 +513,7 @@ jobs:
             echo '```'
             ls -lh out-ib/ | sed '1d'
             echo '```'
-            echo "改包不必重编：解包后 \`make image PROFILE=linksys_mx4300 PACKAGES=\"...\"\`"
+            echo "改包不必重编：解包后 \`make image PROFILE=linksys_${DEVICE_PROFILE} PACKAGES=\"...\"\`"
           } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
       - name: 上传 artifact
@@ -537,6 +577,21 @@ jobs:
       - name: 检出配置仓库
         uses: actions/checkout@v4
 
+      - name: 确定构建 profile
+        run: |
+          PROF='${{ github.event.inputs.profile }}'
+          [ -z "$PROF" ] && PROF=mx4300
+          echo "DEVICE_PROFILE=$PROF" >> "$GITHUB_ENV"
+          if [ "$PROF" = "homewrk" ]; then
+            echo "SEED_FILE=config.seed.homewrk" >> "$GITHUB_ENV"
+          else
+            echo "SEED_FILE=config.seed" >> "$GITHUB_ENV"
+          fi
+          # 注意：快路径用的 ImageBuilder 来自 base_tag 对应的 Release，那个 Release 可能是
+          # 另一个 profile 产的；ImageBuilder 本身跨 profile 可用（同一 target），
+          # 但内核分区布局由 profile 的 rootfs 镜像决定，所以 homewrk 快路径建议指定
+          # 一个 homewrk 全量构建产生的 tag
+
       - name: 安装解包与打包依赖
         run: |
           sudo apt-get update
@@ -580,7 +635,7 @@ jobs:
           #   1) 包内 Kconfig 子选项，如 luci-app-passwall2_Basic_Core_SingBox
           #   2) 被 defconfig 展开成具体实现的虚拟名，如 mtr
           # 所以按 ImageBuilder 自带的 packages/*.apk 文件名过一遍，只留真包。
-          grep -E '^CONFIG_PACKAGE_[A-Za-z0-9_.+@-]+=y$' config.seed \
+          grep -E '^CONFIG_PACKAGE_[A-Za-z0-9_.+@-]+=y$' "$SEED_FILE" \
             | sed -e 's/^CONFIG_PACKAGE_//' -e 's/=y$//' \
             | sort -u > seed-packages.txt
           echo "config.seed 选中 $(wc -l < seed-packages.txt) 项，按 ImageBuilder 包库过滤"
@@ -626,8 +681,8 @@ jobs:
         run: |
           set -euo pipefail
           cd "$IBDIR"
-          PROFILE=$(make info 2>/dev/null | grep -i 'mx4300' | head -1 | awk '{print $1}' | tr -d ':')
-          [ -n "$PROFILE" ] || PROFILE=linksys_mx4300
+          PROFILE=$(make info 2>/dev/null | grep -i "linksys_${DEVICE_PROFILE}" | head -1 | awk '{print $1}' | tr -d ':')
+          [ -n "$PROFILE" ] || PROFILE=linksys_${DEVICE_PROFILE}
           echo "PROFILE=$PROFILE"
           PKGS=$(cat "$GITHUB_WORKSPACE/build-packages.txt")
           time make image -j"$(nproc)" \
@@ -643,22 +698,22 @@ jobs:
           # 镜像落在 bin/targets/<目标>/<子目标>/ 里（从 bin/targets 数第 3 层），
           # 原来的 -maxdepth 2 根本到不了，必然扑空，所以按文件名全量找。
           find "$IBDIR/bin/targets" -type f \
-            \( -name '*mx4300*squashfs-sysupgrade.bin' \
-               -o -name '*mx4300*squashfs-factory.bin' \
-               -o -name '*mx4300.manifest' \
+            \( -name "*${DEVICE_PROFILE}*squashfs-sysupgrade.bin" \
+               -o -name "*${DEVICE_PROFILE}*squashfs-factory.bin" \
+               -o -name "*${DEVICE_PROFILE}.manifest" \
                -o -name 'sha256sums' -o -name 'sha256sums.txt' \) \
             -exec cp {} out/ \;
           cd out && ls -lh
 
           # 1) sysupgrade 必须在，且不是空壳（只有本体没插件的约 45MB）
-          SYS=$(ls -- *mx4300*squashfs-sysupgrade.bin 2>/dev/null | head -1 || true)
+          SYS=$(ls -- *"${DEVICE_PROFILE}"*squashfs-sysupgrade.bin 2>/dev/null | head -1 || true)
           [ -n "$SYS" ] || { echo "!! 没产出 sysupgrade 镜像"; exit 1; }
           SIZE=$(stat -c%s "$SYS")
           echo "sysupgrade: $SYS  $SIZE bytes"
           [ "$SIZE" -ge 20000000 ] || { echo "!! 镜像只有 $SIZE 字节，明显不完整"; exit 1; }
 
           # 2) factory.bin 也要有（原厂后台直刷用，容易被通配改动带丢）
-          FAC=$(ls -- *mx4300*squashfs-factory.bin 2>/dev/null | head -1 || true)
+          FAC=$(ls -- *"${DEVICE_PROFILE}"*squashfs-factory.bin 2>/dev/null | head -1 || true)
           [ -n "$FAC" ] || { echo "!! 缺 factory.bin，原厂后台无法直刷"; exit 1; }
           FSIZE=$(stat -c%s "$FAC")
           echo "factory   : $FAC  $FSIZE bytes"
@@ -672,7 +727,7 @@ jobs:
           rm -f "$SUM"
 
           # 4) 体积够大也可能少包，用镜像自带的 manifest 核对关键包真的装进去了
-          MAN=$(ls -- *mx4300.manifest 2>/dev/null | head -1 || true)
+          MAN=$(ls -- *"${DEVICE_PROFILE}".manifest 2>/dev/null | head -1 || true)
           [ -n "$MAN" ] || { echo "!! 没有 manifest，无法核对包是否真的装进镜像"; exit 1; }
           echo "manifest: $MAN（$(wc -l < "$MAN") 行）"
           MISSING=""

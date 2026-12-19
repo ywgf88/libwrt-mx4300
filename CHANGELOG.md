@@ -1,3 +1,14 @@
+## v1.4.6（未发布）
+
+- **借鉴卖家实机（Kwrt / linksys_homewrk profile）的四个改进**：
+  1. uci-defaults 增加 `firewall.@defaults[0].flow_offloading_hw='1'`（ECM 硬件 offload 显式开启）
+  2. 新增 `config.seed.homewrk`：linksys_homewrk profile，475MB UBI rootfs，预装 dockerd/dockerman/docker-compose，
+     CI 支持 `profile` 输入选择两种构建；tag 构建仍固定 mx4300
+  3. CI 删除 `ECM_INTERFACE_RAWIP_ENABLE`（照抄 Kwrt diy.sh，rawip 接口接管与常规拨号冲突）
+  4. 出厂默认 LAN IP 改为 192.168.8.1（v1.4.5 已含）
+- 背景：卖家预刷的 Kwrt 25.12-SNAPSHOT 实测同为 LiBwrt 25.12-nss 基座（见 diy.sh），
+  devinfo 确认本机为 MX4300（US），两种 profile 均可启动
+
 # 变更记录
 
 ## 未发布 — 构建加速

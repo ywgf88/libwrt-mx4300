@@ -31,6 +31,19 @@ files/                            覆盖进固件的文件（init.d / uci-defaul
 CHANGELOG.md                      每次改动的原因与结论
 ```
 
+## 双 profile（v1.4.6 起）
+
+同一套基座支持两种设备 profile，手动触发时用 `profile` 参数选择：
+
+| profile | 种子文件 | 特点 |
+|---|---|---|
+| `mx4300`（默认，tag 构建固定用这个） | `config.seed` | 官方 MX4300 分区布局；app2_data 扩容方案 A；不带 Docker |
+| `homewrk` | `config.seed.homewrk` | HomeWRK profile：rootfs 为 475MB 单 UBI 卷，overlay ~280MB，**预装 docker + dockerman**；跳过 app2_data 补丁 |
+
+实测两台 profile 在同一块 MX4300 硬件上都能正常启动（devinfo 里 `model_name=MX4300`；
+卖家预刷的 Kwrt 即 linksys_homewrk profile，NSS 11.4 全家桶工作正常）。
+要跑 Docker / 不想动分区 → 选 homewrk；要保守、按官方布局 → 选 mx4300。
+
 CI 的 17 个步骤里，`合并配置并校验` 和 `校验产物` 是两道闸门：前者确认配置真的被 kconfig 认下来（写错名字会被 `defconfig` 静默丢掉），后者确认产物不是空壳、校验和自洽、关键包确实在最终 `config.final` 里。
 
 ## 编译加速
@@ -129,7 +142,8 @@ LuCI 里对应的软件包页面由 `luci-app-package-manager` 提供（已编�
   `kmod-tun`（TUN 方案备用）、`kmod-usb-net-ipheth` + `usbmuxd`（iPhone USB 共享），都是几十 KB
 - **NSS shaper 模块开机手动加载**：`qca-nss-drv-qdisc` / `-igs` 在 nss-packages 里没写 `AUTOLOAD`，
   靠 `files/etc/modules.d/60-nss-qdisc` 显式 modprobe，否则 SQM 的 `nss-zk.qos` 起不来
-- **软件 flow offload 在 uci-defaults 里显式关掉**：NSS/ECM 是硬件加速路径，软件 offload 会让 SQM 失效
+- **软件 flow offload 关、硬件 flow offload 开**：NSS/ECM 是硬件加速路径，软件 offload 会让 SQM 失效；
+  `flow_offloading_hw=1` 显式把 nftables 硬件 offload 打开（借鉴卖家实机 Kwrt 的做法），流量走 ECM 卸载
 - **不装 irqbalance**：NSS 侧中断本就固定绑核，irqbalance 反而可能把中断都归到 class 0 扰乱调度；
   CI 里有反向校验，它一旦回到配置里就构建失败
 - **usteer 做 band steering**：MX4300 单机三频最容易出现“手机死守 2.4G 慢段”，usteer 走 hostapd 的

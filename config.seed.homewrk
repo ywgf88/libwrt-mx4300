@@ -1,0 +1,210 @@
+# ============================================================
+# Linksys MX4300 —— HomeWRK profile 变体（config.seed.homewrk）
+# 与 config.seed（linksys_mx4300 profile）同基座同 NSS，区别：
+#   1. 设备 profile 用 linksys_homewrk：rootfs 为 475MB 单 UBI 卷，
+#      空间充裕，可直接跑 Docker，不需要 app2_data 扩容（CI 会跳过分区补丁）
+#   2. 增加 docker / dockerd / dockerman（卖家实机 Kwrt 验证过的玩法）
+# 实测：MX4300（devinfo model=MX4300）可正常启动本 profile，双 profile 通用
+# 基座：LiBwrt/LibWrt 分支 25.12-nss（IPQ807X 满血 NSS）
+# 代理：Passwall2 + sing-box 单核心（不装 xray-core）
+# 用法：cat config.seed >> .config && make defconfig
+# 注意：本文件只写"我确定要改"的项，其余走 make defconfig 默认值
+# ============================================================
+
+# ---------- 目标平台 ----------
+CONFIG_TARGET_qualcommax=y
+CONFIG_TARGET_qualcommax_ipq807x=y
+CONFIG_TARGET_qualcommax_ipq807x_DEVICE_linksys_homewrk=y
+
+# ---------- 代理：Passwall2 + sing-box（单核心） ----------
+CONFIG_PACKAGE_luci-app-passwall2=y
+CONFIG_PACKAGE_sing-box=y
+
+# passwall2 的"Basic Core"是个 choice，aarch64 上默认 = All（同时 select xray-core 和 sing-box），
+# 必须显式改成 SingBox，否则 xray-core 会被 select 强行拉进来
+CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_SingBox=y
+# CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_All is not set
+# CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_Xray is not set
+CONFIG_PACKAGE_luci-app-passwall2_Nftables_Transparent_Proxy=y
+# CONFIG_PACKAGE_luci-app-passwall2_Iptables_Transparent_Proxy is not set
+
+# CONFIG_PACKAGE_xray-core is not set
+# CONFIG_PACKAGE_sing-box-tiny is not set
+
+# Passwall2 依赖与分流数据（geo 数据 sing-box 分支同样要用，务必保留）
+CONFIG_PACKAGE_dnsmasq-full=y
+CONFIG_PACKAGE_kmod-nft-tproxy=y
+CONFIG_PACKAGE_kmod-nft-socket=y
+CONFIG_PACKAGE_chinadns-ng=y
+CONFIG_PACKAGE_dns2socks=y
+CONFIG_PACKAGE_ipt2socks=y
+CONFIG_PACKAGE_microsocks=y
+CONFIG_PACKAGE_tcping=y
+CONFIG_PACKAGE_v2ray-geoip=y
+CONFIG_PACKAGE_v2ray-geosite=y
+
+# ---------- 基础运维 ----------
+CONFIG_PACKAGE_luci-app-ttyd=y
+CONFIG_PACKAGE_luci-app-commands=y
+CONFIG_PACKAGE_ca-bundle=y
+CONFIG_PACKAGE_libustream-openssl=y
+CONFIG_PACKAGE_openssh-sftp-server=y
+CONFIG_PACKAGE_curl=y
+CONFIG_PACKAGE_htop=y
+CONFIG_PACKAGE_mtr=y
+CONFIG_PACKAGE_tcpdump=y
+CONFIG_PACKAGE_ethtool=y
+CONFIG_PACKAGE_iperf3=y
+
+# ---------- 外观：Vantage 主题 + 仪表盘 ----------
+# 第三方项目 anothaDev/luci-theme-vantage（不在官方 feed，由 workflow 挂 feed 引入）
+# 主题 1.3.8，装完约 0.8MB；luci-app-vantage 提供首页那套拓扑/无线仪表盘
+CONFIG_PACKAGE_luci-theme-vantage=y
+CONFIG_PACKAGE_luci-app-vantage=y
+# 仪表盘依赖（ucode 插件、iwinfo 站点列表），显式写死避免被 defconfig 优化掉
+CONFIG_PACKAGE_rpcd-mod-iwinfo=y
+CONFIG_PACKAGE_rpcd-mod-ucode=y
+CONFIG_PACKAGE_ucode-mod-rtnl=y
+CONFIG_PACKAGE_ucode-mod-nl80211=y
+
+# ---------- 文件管理：官方 filemanager ----------
+# 不用 QuickFile：它是 Rust 写的，要建 rustc + 换 luci-nginx，两次编译都卡在 rust
+CONFIG_PACKAGE_luci-app-filemanager=y
+
+# ---------- 双线 / 备用 WAN ----------
+# 手机 USB 共享网络当备份出口，主线路断了 mwan3 自动切
+# Android 走 rndis；iPhone 走 ipheth（需要 usbmuxd 做配对）
+CONFIG_PACKAGE_kmod-usb-net-rndis=y
+CONFIG_PACKAGE_kmod-usb-net-ipheth=y
+CONFIG_PACKAGE_usbmuxd=y
+CONFIG_PACKAGE_mwan3=y
+CONFIG_PACKAGE_luci-app-mwan3=y
+
+# ---------- 网络与性能 ----------
+CONFIG_PACKAGE_luci-app-sqm=y
+# SQM 走 NSS 加速：sqm-scripts-nss 只提供 nss-zk.qos 脚本（PKGARCH:=all，几 KB），
+# 底层还要 kmod-qca-nss-drv-qdisc / -igs，二者已由 libwrt 的 DEFAULT_PACKAGES 带上，
+# 但依赖 NSS_DRV_SHAPER_ENABLE / NSS_DRV_IGS_ENABLE 两个开关（Config.in 默认 n），必须显式打开。
+CONFIG_PACKAGE_sqm-scripts-nss=y
+CONFIG_PACKAGE_kmod-qca-nss-drv-qdisc=y
+CONFIG_PACKAGE_kmod-qca-nss-drv-igs=y
+CONFIG_NSS_DRV_SHAPER_ENABLE=y
+CONFIG_NSS_DRV_IGS_ENABLE=y
+# NSS 固件锁 11.4（WDS/MESH 需要；也是 nss-packages 的默认档，写死防止上游改默认）
+CONFIG_NSS_FIRMWARE_VERSION_11_4=y
+
+# ---------- TCP 拥塞控制：BBR ----------
+# LibWrt 的 target/linux/generic/config-6.12 里是 "# CONFIG_TCP_CONG_BBR is not set"，
+# 默认只有 cubic/reno；这个 kmod 会 select 内核符号 CONFIG_TCP_CONG_BBR，不用手改内核 config。
+# 对机场（非自建 VPS）场景的实际作用面：
+#   · 上传方向有效——sing-box 主动连机场服务器那条 TCP 是本机发起的，高 RTT 长肥管道正是 BBR 主场
+#   · 下载方向基本无效——发数据的服务器用什么拥塞控制不由你决定
+#   · SQM 走 nss-zk.qos 而非 fq，没有 fq 的 pacing 队列，BBR 跑不到设计上限，但不会更差
+# 只装这一个：本树里没有 kmod-tcp-bbr-ipv6 这个包（早前误写，已在 v1.4.1 修正），
+# tcp_bbr.ko 本身对 v4/v6 的 TCP 都生效，不存在单独的 v6 变体。
+# 算法不用我们再设：该包 install 段自带 /etc/sysctl.d/12-tcp-bbr.conf，内容就是
+# net.ipv4.tcp_congestion_control=bbr，所以不再重复放一份自定义文件。
+CONFIG_PACKAGE_kmod-tcp-bbr=y
+CONFIG_PACKAGE_luci-app-ddns=y
+CONFIG_PACKAGE_luci-app-wol=y
+CONFIG_PACKAGE_luci-app-watchcat=y
+CONFIG_PACKAGE_luci-app-wifischedule=y
+# irqbalance 在 NSS 机器上帮不上忙：NSS 侧中断本就固定绑核，它反而可能把中断都塞进
+# class 0 扰乱调度，ipq807x 的 NSS 构建里社区普遍不装
+# CONFIG_PACKAGE_irqbalance is not set
+# usteer：band steering + 弱信号踢客户端。MX4300 单机三频最容易出现「手机死守 2.4G 慢段」，
+# 靠它把客户端往 5G 推。它通过 hostapd 的 ubus 接口工作，需要 wpad 带 802.11k/v——
+# qualcommax 的 DEFAULT_PACKAGES 里就是 wpad-openssl（full 版），不用另外加
+CONFIG_PACKAGE_usteer=y
+CONFIG_PACKAGE_luci-app-usteer=y
+CONFIG_PACKAGE_luci-app-statistics=y
+# 温度曲线走 collectd 的 thermal 插件（luci-app-temp-status 在 immortalwrt 25.12 的 luci feed 里
+# 不存在，写了也会被 defconfig 静默丢掉）
+CONFIG_PACKAGE_collectd-mod-thermal=y
+CONFIG_PACKAGE_luci-app-nlbwmon=y
+# 新仪表盘（状态首页）：实时流量 / LAN 设备 / 无线客户端，比 statistics 那套 RRD 图直观。
+# 官方 LuCI 模块，只有几百 KB，和 statistics 不冲突
+CONFIG_PACKAGE_luci-mod-dashboard=y
+# BCP38 反源地址伪造：WAN 侧丢掉源地址不属于本网段的包，几十 KB
+CONFIG_PACKAGE_bcp38=y
+CONFIG_PACKAGE_luci-app-bcp38=y
+# NSS 负载监控（状态 → NSS 负载）：不再裸铺文件，改为本仓库自带的 feed
+# 包位于 feed/luci-app-nss-load，CI 用 src-link 挂进来；纯脚本包，PKGARCH=all
+CONFIG_PACKAGE_luci-app-nss-load=y
+
+# ---------- 双分区一键切换 ----------
+# 该 app 自带 linksys-mx4300.json，可在 LuCI 里切 boot_part 重启到另一套系统，正好配方案 A 回滚
+CONFIG_PACKAGE_luci-app-advanced-reboot=y
+# apk 包管理器界面（25.12 默认 USE_APK=y，没有它 LuCI 里没有"软件包"页）
+CONFIG_PACKAGE_luci-app-package-manager=y
+
+# ---------- 存储 / USB ----------
+CONFIG_PACKAGE_block-mount=y
+# app2_data 扩容用：内核侧 MTD_UBI / UBIFS_FS 在 qualcommax 目标里已是 y，只需用户态工具
+CONFIG_PACKAGE_ubi-utils=y
+CONFIG_PACKAGE_kmod-usb-storage=y
+CONFIG_PACKAGE_kmod-usb-storage-uas=y
+CONFIG_PACKAGE_kmod-fs-ext4=y
+CONFIG_PACKAGE_kmod-fs-exfat=y
+# 插 U 盘/移动硬盘排障用
+CONFIG_PACKAGE_kmod-fs-ntfs3=y
+CONFIG_PACKAGE_usbutils=y
+# 2.5G USB 网卡（RTL8156/8157），补板载只有千兆的短板
+CONFIG_PACKAGE_kmod-usb-net-rtl8152=y
+# sing-box TUN / 第三方 tun 方案备用
+CONFIG_PACKAGE_kmod-tun=y
+CONFIG_PACKAGE_luci-app-diskman=y
+# 共享用 ksmbd（内核态 SMB，省掉 smbd 用户态与 samba 的一堆库）；
+# Time Machine 需要配置文件里加 vfs objects = fruit streams_xattr
+CONFIG_PACKAGE_luci-app-ksmbd=y
+
+# ---------- 远程访问与证书 ----------
+CONFIG_PACKAGE_luci-proto-wireguard=y
+CONFIG_PACKAGE_kmod-wireguard=y
+CONFIG_PACKAGE_luci-app-acme=y
+# Tailscale：零配置 WireGuard 组网，人在外面直连家里不用做端口映射/DDNS，与已有 wireguard 可共存
+# 它会引入 golang1.27 host 工具链，见下方"Go 外部引导"
+CONFIG_PACKAGE_tailscale=y
+CONFIG_PACKAGE_luci-app-tailscale-community=y
+
+# ---------- 编译加速：Go 外部引导 ----------
+# 默认行为是先用 go1.24.13 的源码包现编一套 bootstrap Go，再用它去编 host Go 1.27，
+# 这一层纯属自举，产出的东西最终不参与固件，白白花掉 8–12 分钟。
+# 直接用 CI 预装的官方 Go（/usr/lib/go）当引导，跳过整个 bootstrap 编译。
+# 两个符号来自 packages feed 的 lang/golang/golang-bootstrap/Config.in，
+# GOLANG_BUILD_BOOTSTRAP 默认是 y，必须显式 unset 才会走外部根目录。
+CONFIG_GOLANG_EXTERNAL_BOOTSTRAP_ROOT="/usr/lib/go"
+# CONFIG_GOLANG_BUILD_BOOTSTRAP is not set
+
+# ---------- ImageBuilder ----------
+# target/imagebuilder/Config.in 里 `default BUILDBOT`（正常为 n），不显式打开就不会产出。
+# 产出的是 libwrt-imagebuilder-qualcommax-ipq807x.Linux-x86_64.tar.zst，
+# 日常只改包时用它 10 分钟重打包，不必再等两小时全量编译。
+CONFIG_IB=y
+# 保留自带包仓库（IB_STANDALONE=y）：否则 passwall2 / vantage 这些第三方 feed 的包拿不到
+CONFIG_IB_STANDALONE=y
+
+# ---------- 编译加速：ccache ----------
+# CCACHE 在 DEVEL 菜单里，unset 掉 DEVEL 的话打开 CCACHE 会被静默丢弃（CI 里的缓存步骤就白挂）
+CONFIG_DEVEL=y
+CONFIG_CCACHE=y
+CONFIG_CCACHE_DIR="/home/runner/.ccache"
+# AUTOREBUILD 跟着 DEVEL 默认变 y，会让每次 make 都重扫重编，显式关掉
+# CONFIG_AUTOREBUILD is not set
+
+# ============================================================
+# NSS 开关：不在 packages 里，属内核/驱动选项，无法在此盲写。
+# 首次编译请按以下步骤补齐本块，然后把结果贴回这里固定下来：
+#   1) CI 的"编译摘要"里会附 nss-symbols.txt（workflow 自动 dump）
+#   2) 或在本地 make menuconfig → Qualcomm IPQ Options，确认 NSS 相关项全部打开
+#      （NSS 固件版本按需选 11.4，WDS/MESH 需要）
+#   3) 把 dump 出来的 CONFIG_ 行贴回本段
+# 若强行写入不存在的符号，make 不会报错，但会静默失效，
+# 所以第一次一定要人工确认 NSS 是否真的编进内核。
+# ============================================================
+# ---------- Docker（homewrk 大 rootfs 专属玩法） ----------
+# 475MB UBI rootfs 下 /overlay 有 ~280MB 可用，跑轻量容器足够；
+# 存储敏感场景仍建议把数据目录放 /mnt 外挂盘
+CONFIG_PACKAGE_dockerd=y
+CONFIG_PACKAGE_luci-app-dockerman=y
+CONFIG_PACKAGE_docker-compose=y
