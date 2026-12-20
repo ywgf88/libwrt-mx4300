@@ -6,6 +6,14 @@
      CI 支持 `profile` 输入选择两种构建；tag 构建仍固定 mx4300
   3. CI 删除 `ECM_INTERFACE_RAWIP_ENABLE`（照抄 Kwrt diy.sh，rawip 接口接管与常规拨号冲突）
   4. 出厂默认 LAN IP 改为 192.168.8.1（v1.4.5 已含）
+- **修复：出厂默认 LAN 掩码变成 /32，LAN 侧完全不发 DHCP**（v1.4.4 起一直存在）。
+  `90-mx4300-defaults` 写的是裸 IP `uci set network.lan.ipaddr='192.168.8.1'`，而上游
+  25.12 的默认 network 已改成 CIDR 写法（`list ipaddr '192.168.1.1/24'`，不再有独立的
+  `option netmask`）。这条 `uci set` 把 list 项替换成无前缀地址，netifd 按 `/32` 处理，
+  dnsmasq 启动时报 `unable to set dhcp-range for dhcp uci config section 'lan' on
+  interface 'br-lan'` 后跳过下发，有线和无线客户端全部退回 169.254，只能手动配静态
+  IP 才能打开 LuCI。现在 ipaddr 带前缀并显式写 `netmask='255.255.255.0'` 兜底，
+  默认网段同时从 192.168.8.x 移到 192.168.9.x（8.x 已被 AX5 旁路由占用，两个设备同段互撞）。
 - 背景：卖家预刷的 Kwrt 25.12-SNAPSHOT 实测同为 LiBwrt 25.12-nss 基座（见 diy.sh），
   devinfo 确认本机为 MX4300（US），两种 profile 均可启动
 - **修复 homewrk profile 构建在「校验产物」失败**：homewrk 是 475MB 单 UBI 卷布局，

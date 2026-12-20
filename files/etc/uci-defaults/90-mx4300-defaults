@@ -10,10 +10,16 @@
 # 时区与主机名
 uci -q set system.@system[0].hostname='MX4300'
 
-# 默认 LAN IP 改为 192.168.8.1（避开和上游 192.168.1.x 网段冲突，
-# 也避开常见光猫的 192.168.1.1）；只在本脚本首次执行时改一次
+# 默认 LAN IP 改为 192.168.9.1/24（避开上游与光猫常用的 192.168.1.x，
+# 也避开 AX5 旁路由占用的 192.168.8.x）；只在本脚本首次执行时改一次。
+# 注意：上游 25.12 的 network 默认值已改成 CIDR 写法（list ipaddr '192.168.1.1/24'，
+# 没有独立的 netmask 选项）。这里只写裸 IP 时，uci set 会把那条 list 项替换成
+# 无前缀地址，netifd 按 /32 处理，dnsmasq 就算不出 dhcp-range（日志报
+# "unable to set dhcp-range ... on interface 'br-lan'"），LAN 侧发不出 IP。
+# 所以 ipaddr 必须带 /24，同时显式写 netmask 兜底。
 if uci -q get network.lan >/dev/null 2>&1; then
-	uci -q set network.lan.ipaddr='192.168.8.1'
+	uci -q set network.lan.ipaddr='192.168.9.1'
+	uci -q set network.lan.netmask='255.255.255.0'
 	uci -q set dhcp.lan.start='100'
 	uci -q set dhcp.lan.limit='150'
 	uci -q set dhcp.lan.leasetime='12h'
