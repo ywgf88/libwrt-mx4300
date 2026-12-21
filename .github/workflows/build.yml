@@ -52,11 +52,17 @@ jobs:
       - name: 检出配置仓库
         uses: actions/checkout@v4
 
-      # 构建设备参数：tag 触发固定 mx4300；手动触发可选 homewrk（大 rootfs + Docker）
+      # 构建设备参数：手动触发用 profile 输入；tag 触发按 tag 名判断（含 homewrk → homewrk，
+      # 其余仍固定 mx4300，兼容既有 v1.x 的 tag）
       - name: 确定构建 profile
         run: |
           PROF='${{ github.event.inputs.profile }}'
-          [ -z "$PROF" ] && PROF=mx4300
+          if [ -z "$PROF" ]; then
+            case '${{ github.ref_name }}' in
+              *homewrk*) PROF=homewrk ;;
+              *) PROF=mx4300 ;;
+            esac
+          fi
           echo "DEVICE_PROFILE=$PROF" >> "$GITHUB_ENV"
           if [ "$PROF" = "homewrk" ]; then
             echo "SEED_FILE=config.seed.homewrk" >> "$GITHUB_ENV"
@@ -544,7 +550,7 @@ jobs:
           generate_release_notes: true
 
       # artifact 只留 14 天，Release 也别无限堆；保留最近 3 个版本，老版本靠 git tag 仍可复现
-      - name: 清理旧 Release（保留最近 3 个）
+      - name: 清理旧 Release（每个 profile 保留最近 3 个）
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
@@ -567,10 +573,18 @@ jobs:
 
           releases = api(f'https://api.github.com/repos/{repo}/releases?per_page=100')
           releases = [r for r in releases if not r.get('draft')]
-          for rel in releases[3:]:
-              api(f"https://api.github.com/repos/{repo}/releases/{rel['id']}", 'DELETE')
-              print('已删除旧 Release:', rel['tag_name'])
-          print('保留:', [r['tag_name'] for r in releases[:3]])
+          # 按 profile 分开保留最近 3 个：tag 含 homewrk 的是一组，其余是 mx4300 一组；
+          # 否则 homewrk 的全量 Release（带 homewrk 的 ImageBuilder）很快被 mx4300 tag 挤掉
+          def is_homewrk(rel):
+              return 'homewrk' in rel['tag_name']
+
+          for group in (True, False):
+              grp = [r for r in releases if is_homewrk(r) == group]
+              for rel in grp[3:]:
+                  api(f"https://api.github.com/repos/{repo}/releases/{rel['id']}", 'DELETE')
+                  print('已删除旧 Release:', rel['tag_name'])
+          print('保留 homewrk:', [r['tag_name'] for r in releases if is_homewrk(r)][:3])
+          print('保留 mx4300 :', [r['tag_name'] for r in releases if not is_homewrk(r)][:3])
           PY
 
   # ── 快路径：拿上一次全量产出的 ImageBuilder 组装固件 ──────────────────────
@@ -617,13 +631,20 @@ jobs:
           TAG='${{ github.event.inputs.base_tag }}'
           if [ -z "$TAG" ]; then
             for t in $(gh release list --limit 50 --json tagName --jq '.[].tagName'); do
+              # ImageBuilder 的 packages/ 只含那次全量构建编出来的包：
+              # homewrk 快路径必须用 homewrk 全量构建产出的 IB（tag 含 homewrk，里面有
+              # ipq-wifi-linksys_homewrk、dockerd 等 homewrk 专属包），mx4300 反之避开 homewrk tag
+              case "$t" in
+                *homewrk*) [ "$DEVICE_PROFILE" = "homewrk" ] || continue ;;
+                *)         [ "$DEVICE_PROFILE" = "homewrk" ] && continue ;;
+              esac
               if gh release view "$t" --json assets --jq '.assets[].name' \
                    | grep -qE 'imagebuilder.*\.tar\.zst$'; then
                 TAG="$t"; break
               fi
             done
           fi
-          [ -n "$TAG" ] || { echo "!! 没有任何 Release 带 imagebuilder，先跑一次全量构建"; exit 1; }
+          [ -n "$TAG" ] || { echo "!! 没有匹配 ${DEVICE_PROFILE} 的 Release 带 imagebuilder，先跑一次对应 profile 的全量构建（homewrk 的 tag 要含 homewrk）"; exit 1; }
           echo "ImageBuilder 来源 tag: $TAG"
           gh release download "$TAG" --pattern '*imagebuilder*.tar.zst' --dir ib --clobber
           ls -lh ib/
@@ -637,6 +658,19 @@ jobs:
           [ -n "$IBDIR" ] || { echo "!! 解包后没找到 imagebuilder 目录"; ls -la; exit 1; }
           echo "IBDIR=$(cd "$IBDIR" && pwd)" >> "$GITHUB_ENV"
           echo "解包到: $IBDIR"
+          # 提前拦住 profile 不匹配的 ImageBuilder：缺板级包时 apk 阶段报错很绕
+          case "$DEVICE_PROFILE" in
+            homewrk)
+              [ -e "$IBDIR"/packages/ipq-wifi-linksys_homewrk-*.apk ] \
+                || { echo "!! 该 ImageBuilder 不含 ipq-wifi-linksys_homewrk（不是 homewrk 全量构建产出的），base_tag 请用含 homewrk 的 tag"; exit 1; }
+              [ -e "$IBDIR"/packages/dockerd-*.apk ] \
+                || { echo "!! 该 ImageBuilder 不含 dockerd，不是 homewrk 全量构建产出的"; exit 1; }
+              ;;
+            *)
+              [ -e "$IBDIR"/packages/ipq-wifi-linksys_mx4200-*.apk ] \
+                || { echo "!! 该 ImageBuilder 不含 ipq-wifi-linksys_mx4200（不是 mx4300 全量构建产出的）"; exit 1; }
+              ;;
+          esac
 
       - name: 从 config.seed 生成包列表
         run: |
@@ -776,6 +810,6 @@ jobs:
       - name: 上传 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mx4300-ib-${{ github.run_number }}
+          name: ${{ env.DEVICE_PROFILE }}-ib-${{ github.run_number }}
           path: out/
           retention-days: 14

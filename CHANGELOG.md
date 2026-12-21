@@ -1,5 +1,11 @@
 ## v1.4.6（未发布）
 
+- **homewrk 支持 ImageBuilder 快路径**：
+  - tag 名含 `homewrk`（如 `v1.4.6-homewrk`）时全量构建用 `homewrk` profile，其余 tag 仍用 `mx4300`；
+  - 快路径按 profile 自动挑对应的 Release（homewrk 只认 tag 含 `homewrk` 的，mx4300 避开），
+    并在解包后先校 `ipq-wifi-linksys_homewrk`/`dockerd`（homewrk）或 `ipq-wifi-linksys_mx4200`（mx4300）是否在 ImageBuilder 的 `packages/` 里，
+    避免 mx4300 产的 IB 跑 homewrk 时到 apk 阶段才报缺包（`ipq-wifi-linksys_homewrk (no such package)`）；
+  - Release 清理改为每个 profile 各保留最近 3 个；快路径 artifact 名改为 `<profile>-ib-<run>`。
 - **移除 `usteer` + `luci-app-usteer`**：多节点 OpenWrt Mesh 组网下，usteer 会误判弱信号并
   频繁踢客户端（日志 `deauthenticated due to local deauth request`），表现为无线设备
   连不上或连上几秒即掉线。`config.seed` / `config.seed.homewrk` 不再选中这两个包，

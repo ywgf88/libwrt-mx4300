@@ -37,8 +37,8 @@ CHANGELOG.md                      每次改动的原因与结论
 
 | profile | 种子文件 | 特点 |
 |---|---|---|
-| `mx4300`（默认，tag 构建固定用这个） | `config.seed` | 官方 MX4300 分区布局；app2_data 扩容方案 A；不带 Docker |
-| `homewrk` | `config.seed.homewrk` | HomeWRK profile：rootfs 为 475MB 单 UBI 卷，overlay ~280MB，**预装 docker + dockerman**；跳过 app2_data 补丁 |
+| `mx4300`（默认） | `config.seed` | 官方 MX4300 分区布局；app2_data 扩容方案 A；不带 Docker。tag 名不含 `homewrk` 时固定用它 |
+| `homewrk` | `config.seed.homewrk` | HomeWRK profile：rootfs 为 475MB 单 UBI 卷，overlay ~280MB，**预装 docker + dockerman**；跳过 app2_data 补丁。tag 名含 `homewrk`（如 `v1.4.6-homewrk`）时用它 |
 
 实测两台 profile 在同一块 MX4300 硬件上都能正常启动（devinfo 里 `model_name=MX4300`；
 卖家预刷的 Kwrt 即 linksys_homewrk profile，NSS 11.4 全家桶工作正常）。
@@ -72,7 +72,7 @@ CI 的 17 个步骤里，`合并配置并校验` 和 `校验产物` 是两道闸
 | `BUILD-INFO.txt` | 源 commit、三条插件 feed 的钉版本、`config.final` 的 sha256、Go 版本 |
 | `config.final` / `nss-symbols.txt` | 最终配置与 NSS 符号，用于复查“配了不生效” |
 
-发布后会自动**只保留最近 3 个 Release**（artifact 另算，保留 14 天）。老版本靠 git tag 仍可完整复现，不会丢。
+发布后会自动**每个 profile 只保留最近 3 个 Release**（tag 含 `homewrk` 的是一组，其余为 mx4300 一组；artifact 另算，保留 14 天）。老版本靠 git tag 仍可完整复现，不会丢。
 
 固件本体里也写了一份构建信息，刷完可以直接在设备上查：
 
@@ -84,10 +84,16 @@ cat /etc/mx4300-firmware/build-info
 
 只改插件（加个包、删个包）时，不要重跑两小时的全量编译——用 Release 里的 ImageBuilder，十分钟出镜像。
 
-**CI 已经内置这条路**：Actions 页面手动触发 `Build LibWrt MX4300`，`mode` 选 `imagebuilder`，
-它会自动挑最近一个带 ImageBuilder 的 Release、下载解包、从 `config.seed` 的
-`CONFIG_PACKAGE_*=y` 还原包列表、带上 `files/` 覆盖重打包，产物走普通 artifact（14 天）。
-`base_tag` 留空即自动选；想指定就填某个 tag。快路径刻意不发 Release，避免把正式版本挤出「只留 3 个」的窗口。
+**CI 已经内置这条路**：Actions 页面手动触发 `Build LibWrt MX4300`，`mode` 选 `imagebuilder`、`profile` 选 `mx4300` 或 `homewrk`，
+它会自动挑最近一个带 ImageBuilder 的 Release、下载解包、从对应 seed（`config.seed` / `config.seed.homewrk`）的
+`CONFIG_PACKAGE_*=y` 还原包列表、带上 `files/` 覆盖重打包，产物走普通 artifact（14 天，名字形如 `homewrk-ib-<run>`）。
+`base_tag` 留空即自动选；想指定就填某个 tag。快路径刻意不发 Release，避免把正式版本挤出保留窗口。
+
+> **homewrk 的 ImageBuilder 从哪来？** ImageBuilder 的 `packages/` 只包含那次全量构建实际编出来的包：
+mx4300 全量构建不会编 `ipq-wifi-linksys_homewrk`、`dockerd` 等 homewrk 专属包，拿它跑 `profile=homewrk` 必然缺包。
+> 所以需要一次 **homewrk 的全量 tag 构建**：tag 名带 `homewrk`（如 `v1.4.6-homewrk`），全量完成后发布 Release，
+> 里面附带的 ImageBuilder 就带有 homewrk 的全套包。此后 `mode=imagebuilder profile=homewrk` 会自动挑带 `homewrk` 的 tag；
+mx4300 快路径则自动避开带 `homewrk` 的 tag。
 
 本地手工打包：
 
