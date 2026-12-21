@@ -107,11 +107,11 @@ CONFIG_PACKAGE_luci-app-wifischedule=y
 # irqbalance 在 NSS 机器上帮不上忙：NSS 侧中断本就固定绑核，它反而可能把中断都塞进
 # class 0 扰乱调度，ipq807x 的 NSS 构建里社区普遍不装
 # CONFIG_PACKAGE_irqbalance is not set
-# usteer：band steering + 弱信号踢客户端。MX4300 单机三频最容易出现「手机死守 2.4G 慢段」，
-# 靠它把客户端往 5G 推。它通过 hostapd 的 ubus 接口工作，需要 wpad 带 802.11k/v——
-# qualcommax 的 DEFAULT_PACKAGES 里就是 wpad-openssl（full 版），不用另外加
-CONFIG_PACKAGE_usteer=y
-CONFIG_PACKAGE_luci-app-usteer=y
+# usteer：已从固件中移除。多节点 OpenWrt Mesh 组网下它容易误判弱信号、频繁踢客户端
+# （deauthenticated due to local deauth request），导致无线连不上/连上即掉。
+# 如需 band steering 可自行安装并在 LuCI 里细调：opkg update && opkg install usteer luci-app-usteer
+# CONFIG_PACKAGE_usteer is not set
+# CONFIG_PACKAGE_luci-app-usteer is not set
 CONFIG_PACKAGE_luci-app-statistics=y
 # 温度曲线走 collectd 的 thermal 插件（luci-app-temp-status 在 immortalwrt 25.12 的 luci feed 里
 # 不存在，写了也会被 defconfig 静默丢掉）

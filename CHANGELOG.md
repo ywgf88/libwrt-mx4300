@@ -1,5 +1,10 @@
 ## v1.4.6（未发布）
 
+- **移除 `usteer` + `luci-app-usteer`**：多节点 OpenWrt Mesh 组网下，usteer 会误判弱信号并
+  频繁踢客户端（日志 `deauthenticated due to local deauth request`），表现为无线设备
+  连不上或连上几秒即掉线。`config.seed` / `config.seed.homewrk` 不再选中这两个包，
+  CI 增加反向校验（usteer 回到配置即构建失败）。如需 band steering 可自行安装并调阈值。
+
 - **借鉴卖家实机（Kwrt / linksys_homewrk profile）的四个改进**：
   1. uci-defaults 增加 `firewall.@defaults[0].flow_offloading_hw='1'`（ECM 硬件 offload 显式开启）
   2. 新增 `config.seed.homewrk`：linksys_homewrk profile，475MB UBI rootfs，预装 dockerd/dockerman/docker-compose，

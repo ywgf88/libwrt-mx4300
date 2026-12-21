@@ -275,7 +275,7 @@ jobs:
           echo "== 新增运维包 =="
           for p in luci-app-package-manager luci-app-advanced-reboot collectd-mod-thermal \
                    luci-app-ksmbd usbutils kmod-fs-ntfs3 kmod-usb-net-rtl8152 kmod-tun \
-                   usteer luci-app-usteer tailscale luci-app-tailscale-community; do
+                   tailscale luci-app-tailscale-community; do
             grep -qE "^CONFIG_PACKAGE_${p}=y" .config \
               || { echo "!! $p 没被选中，检查是否已在 feed 里改名"; exit 1; }
           done
@@ -287,6 +287,11 @@ jobs:
           # irqbalance 与 NSS 绑核冲突，已移除，别让它回来
           if grep -qE "^CONFIG_PACKAGE_irqbalance=y" .config; then
             echo "!! irqbalance 又回到配置里了，会扰乱 NSS 中断绑核"
+            exit 1
+          fi
+          # usteer 在多节点 Mesh 下会误踢客户端（deauth 风暴），已移除，别让它回来
+          if grep -qE "^CONFIG_PACKAGE_(usteer|luci-app-usteer)=y" .config; then
+            echo "!! usteer 又回到配置里了，Mesh 下会导致无线客户端频繁掉线"
             exit 1
           fi
 
@@ -494,8 +499,11 @@ jobs:
           done
           grep -q 'CONFIG_PACKAGE_tailscale=y' config.final \
             || { echo "!! 最终配置里没有 tailscale"; exit 1; }
-          grep -q 'CONFIG_PACKAGE_usteer=y' config.final \
-            || { echo "!! 最终配置里没有 usteer"; exit 1; }
+          # usteer 已移除：若又出现在最终配置里，说明 seed / CI 校验没拦住
+          if grep -qE '^CONFIG_PACKAGE_(usteer|luci-app-usteer)=y' config.final; then
+            echo "!! 最终配置里又出现了 usteer，Mesh 下会误踢无线客户端"
+            exit 1
+          fi
 
       # ImageBuilder 只随 tag 进 Release，不走 artifact：
       # 它有几百 MB，Actions artifact 会吃存储配额，而 Release asset 不占。

@@ -95,7 +95,7 @@ cat /etc/mx4300-firmware/build-info
 tar --zstd -xf libwrt-imagebuilder-qualcommax-ipq807x.Linux-x86_64.tar.zst
 cd libwrt-imagebuilder-*/
 make image PROFILE=linksys_mx4300 \
-  PACKAGES="luci-app-passwall2 sing-box -luci-app-usteer"
+  PACKAGES="luci-app-passwall2 sing-box"
 # 产物在 bin/targets/qualcommax/ipq807x/
 ```
 
@@ -146,8 +146,11 @@ LuCI 里对应的软件包页面由 `luci-app-package-manager` 提供（已编�
   `flow_offloading_hw=1` 显式把 nftables 硬件 offload 打开（借鉴卖家实机 Kwrt 的做法），流量走 ECM 卸载
 - **不装 irqbalance**：NSS 侧中断本就固定绑核，irqbalance 反而可能把中断都归到 class 0 扰乱调度；
   CI 里有反向校验，它一旦回到配置里就构建失败
-- **usteer 做 band steering**：MX4300 单机三频最容易出现“手机死守 2.4G 慢段”，usteer 走 hostapd 的
-  ubus 接口把客户端往 5G 推；依赖的 802.11k/v 由 qualcommax 默认的 `wpad-openssl`（full 版）提供
+- **不装 usteer**：在多节点 OpenWrt Mesh 组网下，usteer 容易误判弱信号并频繁踢客户端
+  （`deauthenticated due to local deauth request`），导致无线设备连不上或连上即掉；
+  同时旧的 `wifi reload` 也可能只重载配置而不重新发射 beacon，需要 `wifi down; wifi up` 或重启。
+  本固件默认不安装 usteer，CI 里有反向校验，它一旦回到配置里就构建失败。
+  如需 band steering 可自行 `opkg install usteer luci-app-usteer` 并在 LuCI 里调阈值
 - **保留 `luci-mod-dashboard`**：官方新仪表盘（实时流量 / LAN 设备 / 无线客户端），和
   `luci-app-statistics` 的 RRD 曲线互补，只有几百 KB。装了 Vantage 后它退到「状态 → Dashboard」，
   与 Vantage 首页并存（见下方「状态首页两个入口」）
